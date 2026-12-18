@@ -14,6 +14,8 @@ const SET_TARGET := Vector3(-2, 0, 1.85)
 var attack := false
 var level := 0
 var attempts := 0
+var streak := 0
+var longest_streak := 0
 var feeder: Player
 var receive_goal := Vector3.ZERO
 var pass_ring: Node3D
@@ -298,6 +300,10 @@ func _finish(ok: bool, reason: String) -> void:
 	_refill()
 	if ok:
 		done += 1
+		streak += 1
+		longest_streak = maxi(longest_streak, streak)
+	else:
+		streak = 0
 	schedule_feed(1.35)
 	runner.finished = attempts >= BALLS
 	judged.emit(ok, reason)

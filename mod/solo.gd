@@ -83,11 +83,11 @@ func _toggle() -> void:
 		buttons[0].grab_focus()
 
 func _best(mode: int, level: int) -> int:
-	return int(scores.get_value(str(mode), str(level), 0))
+	return int(scores.get_value("streak_%d" % mode, str(level), 0))
 
 func _refresh() -> void:
 	for i in buttons.size():
-		buttons[i].text = "%s  %d/10" % [LEVELS[i % 3], _best(i / 3, i % 3)]
+		buttons[i].text = "%s  %d連続" % [LEVELS[i % 3], _best(i / 3, i % 3)]
 
 func _build_hud() -> void:
 	panel = PanelContainer.new()
@@ -158,8 +158,8 @@ func _judged(ok: bool, reason: String) -> void:
 	var level: int = challenge.level
 	last_reason = ("+1   " if ok else "×   ") + reason
 	feedback.add_theme_color_override("font_color", Color("70f5cd" if ok else "ffab91"))
-	if challenge.runner.finished and challenge.done > _best(mode, level):
-		scores.set_value(str(mode), str(level), challenge.done)
+	if challenge.runner.finished and challenge.longest_streak > _best(mode, level):
+		scores.set_value("streak_%d" % mode, str(level), challenge.longest_streak)
 		save_error = scores.save(save_path) != OK
 		record = true
 		_refresh()
@@ -174,11 +174,11 @@ func _process(_delta: float) -> void:
 	var mode := int(challenge.attack)
 	var level: int = challenge.level
 	var runner = challenge.runner
-	status.text = "%s   /   %s     %d 点    BEST %d    ·    Esc 終了" % [
-		MODES[mode], LEVELS[level], challenge.done, _best(mode, level)]
+	status.text = "%s / %s   %d点   %d連続   ベスト %d連続   ·   Esc 終了" % [
+		MODES[mode], LEVELS[level], challenge.done, challenge.streak, _best(mode, level)]
 	if runner.finished:
 		var result := "記録の保存に失敗" if save_error else ("自己ベスト更新" if record else "終了")
-		feedback.text = "%s   %d / 10   %s   ·   F5 再挑戦" % [last_reason, challenge.done, result]
+		feedback.text = "%s   今回最長 %d連続   %s   ·   F5 再挑戦" % [last_reason, challenge.longest_streak, result]
 	elif runner.countdown > 0:
 		feedback.text = "準備   %d" % ceili(runner.countdown)
 	elif challenge.state == challenge.WAITING and last_reason != "":
