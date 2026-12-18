@@ -185,7 +185,7 @@ func _process(_delta: float) -> void:
 		feedback.text = last_reason
 	else:
 		feedback.add_theme_color_override("font_color", Color("70f5cd"))
-		var hint := "ブロックと赤い円を避けてイン" if mode else "自陣ネット中央の緑の円へ"
+		var hint := "ブロックとレシーブを抜いてイン" if mode else "自陣ネット中央の緑の円へ"
 		if challenge.speed > 0:
 			hint += "   %.0f km/h" % (challenge.speed * 3.6)
 		feedback.text = "%02d / 10    %s" % [challenge.attempts + 1, hint]

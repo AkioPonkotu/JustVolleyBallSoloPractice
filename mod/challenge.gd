@@ -6,7 +6,8 @@ const BALLS := 10
 const TARGET := Vector3(0, 0, 1.65)
 const SETTER := Vector3(1.3, 0, 1.6)
 const RADII := [1.55, 1.25, 0.95]
-const REACTION := [0.36, 0.29, 0.22]
+const REACTION := [0.24, 0.17, 0.10]
+const SET_TARGET := Vector3(-2, 0, 1.85)
 
 var attack := false
 var level := 0
@@ -15,7 +16,9 @@ var feeder: Player
 var opponents: Array[Player] = []
 var back: Array[Player] = []
 var front: Array[Player] = []
-var rings: Array[Node3D] = []
+var diver: Player
+var dive_input := PlayerInput.new()
+var dig_time := 0.0
 var ready_to_hit := false
 var jumped := false
 var age := 0.0
@@ -50,10 +53,6 @@ func _begin() -> void:
 		feeder = spawn_actor(SETTER, 1, 1)
 		for i in 4:
 			opponents.append(spawn_actor(Vector3.ZERO, -1, 2 + i))
-		for i in 3:
-			var ring := runner.add_ring(Vector3.ZERO, 1.0, Color("ff795b"))
-			ring.get_node("arrow").hide()
-			rings.append(ring)
 	else:
 		feeder = spawn_actor(Vector3.ZERO, -1, 1)
 		runner.add_ring(TARGET, RADII[level], Color("35edbb"))
@@ -78,21 +77,19 @@ func _prepare() -> void:
 	speed = 0
 	flight = 0
 	if attack:
+		diver = null
 		var count := randi_range(1, 3)
 		front = opponents.slice(0, count)
 		back = opponents.slice(count)
 		for body in opponents:
-			body.contact_state = Player.ContactState.IDLE
-		for i in rings.size():
-			rings[i].visible = i < back.size()
+			body.clear_action_state()
+			body.reset_rally_local_state()
 		# One player per lane, with random depth and gaps between lanes.
 		var width := ball.court_half_w
 		var lane := 2.0 * width / back.size()
 		for i in back.size():
 			var x := -width + lane * (i + randf_range(0.23, 0.77))
 			_place(back[i], Vector3(x, 0, -randf_range(3.5, ball.court_half_l - 1)))
-			rings[i].global_position = back[i].global_position + Vector3.UP * 0.02
-		_show_range()
 		var center := randf_range(-3.3, 3.3) if level == 0 else randf_range(-2.8, -0.3)
 		for i in front.size():
 			var offset := (i - (front.size() - 1) * 0.5) * 1.45
@@ -105,9 +102,12 @@ func _prepare() -> void:
 func _launch() -> void:
 	age = 0
 	if attack:
-		# cpu_set uses the incoming ball height. The waiting ball is below the floor.
-		ball.global_position = actor_hands(feeder)
-		cpu_set(feeder, Vector3(-2, 0, 1.85))
+		# Full charge, non-quick tower set, using the game's own trajectory.
+		actor_face(feeder, SET_TARGET)
+		ball.frozen = false
+		ball.toss(actor_hands(feeder), 0.0)
+		ball.hit(SET_TARGET, Player.TouchKind.SET, 1.0, false, Vector2.ZERO, false, false, 0, true)
+		feeder.present_authoritative_touch(Player.TouchKind.SET)
 		ready_to_hit = true
 	else:
 		var aim := Vector3(randf_range(-ball.court_half_w, ball.court_half_w),
@@ -132,6 +132,12 @@ func _spike() -> void:
 	ready_to_hit = true
 
 func tick(delta: float) -> void:
+	if state == SETTLING:
+		_slide_diver(delta)
+		dig_time -= delta
+		if dig_time <= 0:
+			_finish(false, "DIG")
+		return
 	super.tick(delta)
 	if state == WAITING or runner.finished:
 		return
@@ -153,9 +159,10 @@ func tick(delta: float) -> void:
 			actor_jump(body, 8.5)
 	if state == VERIFYING:
 		flight += delta
-		_show_range()
 		if _blocked(ball.global_position):
 			_finish(false, "BLOCK")
+		elif flight >= REACTION[level] and ball.global_position.z < 0:
+			_defend(delta)
 		previous = ball.global_position
 
 func _blocked(pos: Vector3) -> bool:
@@ -164,18 +171,42 @@ func _blocked(pos: Vector3) -> bool:
 			return true
 	return false
 
-func _reach() -> float:
-	# Integrate the game's linearly decaying slide over the active dive window.
-	var feel := Player.FEEL
-	var t := clampf(flight - REACTION[level], 0, feel.dive_time * Player.DIVE_HIT_SHARE)
-	return feel.dive_reach + feel.dive_speed * t * (1.0 - t / (2.0 * feel.dive_time))
+func _slide_diver(delta: float) -> void:
+	if diver.diving():
+		diver._move(dive_input, delta)
+		# Drill puppets have no floor collision.
+		diver.global_position.y = 0.0
+		diver.velocity.y = 0.0
+	else:
+		diver.velocity = Vector3.ZERO
 
-func _show_range() -> void:
-	for ring in rings:
-		ring.scale = Vector3.ONE * _reach()
+func _defend(delta: float) -> void:
+	if diver == null:
+		var height := Player.FEEL.dive_reach_height
+		var remaining := time_to_height(height)
+		if remaining > Player.FEEL.dive_time * Player.DIVE_HIT_SHARE:
+			return
+		var target := ball.flight_point(height)
+		target.y = 0
+		var nearest := back[0]
+		for body in back:
+			if body.global_position.distance_squared_to(target) < nearest.global_position.distance_squared_to(target):
+				nearest = body
+		# Delay a short dive so the defender does not slide past the ball.
+		if remaining > delta and nearest.global_position.distance_to(target) < remaining * Player.FEEL.dive_speed * 0.75:
+			return
+		diver = nearest
+		actor_face(diver, target)
+		diver._start_dive(target)
+	_slide_diver(delta)
+	if diver.dive_strikes() and diver.ball_path_in_reach(previous, ball.global_position):
+		state = SETTLING
+		dig_time = 0.65
+		diver._dive_touched = true
+		actor_strike(diver, Player.TouchKind.BUMP, -TARGET, 0.35)
 
 func on_touch(kind: int) -> void:
-	if state == WAITING:
+	if state == WAITING or state == SETTLING:
 		return
 	if state != LIVE or not ready_to_hit:
 		_finish(false, "TOUCH")
@@ -195,7 +226,7 @@ func _in_target(pos: Vector3) -> bool:
 	return pos.z > 0 and dist <= RADII[level]
 
 func on_bounce(pos: Vector3) -> void:
-	if state == WAITING:
+	if state == WAITING or state == SETTLING:
 		return
 	if state != VERIFYING:
 		_finish(false, "MISS")
@@ -207,10 +238,6 @@ func on_bounce(pos: Vector3) -> void:
 	elif pos.z >= 0 or not landing_in(pos) or ball.cross_outside:
 		_finish(false, "OUT")
 	else:
-		for body in back:
-			if Vector2(pos.x - body.global_position.x, pos.z - body.global_position.z).length() <= _reach():
-				_finish(false, "DIG")
-				return
 		_finish(true, "KILL")
 
 func on_cross() -> void:
@@ -218,10 +245,11 @@ func on_cross() -> void:
 		_finish(false, "OVER")
 
 func on_wall() -> void:
-	_finish(false, "OUT")
+	if state != SETTLING:
+		_finish(false, "OUT")
 
 func on_net() -> void:
-	if not (attack and state == VERIFYING and ball.last_net_over):
+	if state != SETTLING and not (attack and state == VERIFYING and ball.last_net_over):
 		_finish(false, "NET")
 
 func _finish(ok: bool, reason: String) -> void:
