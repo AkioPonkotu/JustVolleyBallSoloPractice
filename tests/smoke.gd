@@ -35,6 +35,7 @@ func _ready() -> void:
 			if c.ready_to_hit:
 				if not saw_launch and c.attack:
 					check(c.ball.global_position.y >= 1.8, "set starts at hands")
+					check(c.ball.vel.y > 13.0, "high set")
 				saw_launch = true
 			if c.attempts > 0:
 				break
@@ -49,8 +50,6 @@ func _ready() -> void:
 			c.player.stamina = 1
 			if c.attack:
 				check(c.front.size() + c.back.size() == 4 and not c.front.is_empty() and not c.back.is_empty(), "formation")
-				for j in 3:
-					check(c.rings[j].visible == (j < c.back.size()), "range visibility")
 			else:
 				check(absf(c.hitter_target.x) <= 4 and c.hitter_target.z > 0 and c.hitter_target.z <= 8.4, "target")
 			c.ready_to_hit = true
@@ -59,7 +58,7 @@ func _ready() -> void:
 				c.on_touch(Player.TouchKind.SPIKE)
 				match i:
 					1: c.on_bounce(Vector3(10, 0, -5))
-					2: c.on_bounce(c.back[0].global_position)
+					2: c.on_wall()
 					3:
 						var blocker = c.front[0]
 						c.actor_jump(blocker)
@@ -85,17 +84,23 @@ func _ready() -> void:
 		retry.pressed = true
 		SoloPractice._input(retry)
 		check(SoloPractice.challenge.attempts == 0, "retry")
-		if index == 2 or index == 5:
+		if index >= 2:
 			c = SoloPractice.challenge
 			c.runner.countdown = 0.02
+			var dug := false
 			for frame in 320:
 				await get_tree().physics_frame
+				if c.state == c.SETTLING and not dug:
+					dug = true
+					check(c.diver.diving() and c.diver.global_position.x < 0 and c.ball.vel.y > 0, "dive and return")
 				if c.ready_to_hit and c.state == c.LIVE:
 					if c.attack and c.ball.vel.y < 0 and c.ball.global_position.y < 3.8:
 						for blocker in c.front:
 							blocker.global_position.x = 5
 						for defender in c.back:
 							defender.global_position = Vector3(5, 0, -11)
+						if index != 5:
+							c.back[0].global_position = Vector3(0, 0, -7)
 						c.ball.hit(Vector3(-2, 0, -8), Player.TouchKind.SPIKE, 0.8, false)
 						print("flight start ", c.ball.global_position, " velocity ", c.ball.vel, " net ", Ball.PHYS.net_height)
 						c.player.touched.emit(Player.TouchKind.SPIKE)
@@ -105,7 +110,10 @@ func _ready() -> void:
 				if c.attempts > 0:
 					break
 			print("flight ", index, " ", SoloPractice.last_reason)
-			check(c.done == 1, "physical hit")
+			if index == 3 or index == 4:
+				check(dug and c.done == 0 and SoloPractice.last_reason.contains("DIG"), "physical dig")
+			else:
+				check(c.done == 1, "physical hit")
 		await get_tree().process_frame
 		host._leave_drill()
 		check(is_equal_approx(host.ball.court_half_w, host.COURT_HW), "restore court")
