@@ -11,7 +11,11 @@ const REACTION := [0.24, 0.17, 0.10]
 const MIN_SPRINT_TIME := 0.08
 const SET_TARGET := Vector3(-2, 0, 1.85)
 const LANDING_PAUSE := 0.7
+enum Shot { NORMAL, DEEP, FEET }
+const SHOTS := [Shot.NORMAL, Shot.NORMAL, Shot.DEEP, Shot.FEET]
+const CORNER_INSET := 0.3
 
+var shot := Shot.NORMAL
 var attack := false
 var level := 0
 var attempts := 0
@@ -114,6 +118,7 @@ func _prepare() -> void:
 		if receive_goal.z < 0:
 			options.erase(int(signf(receive_goal.x)))
 		_set_receive_goal(options.pick_random())
+		shot = SHOTS.pick_random()
 		var spread := 1.0 + level * 1.25
 		_place(feeder, Vector3(randf_range(-spread, spread), 0, -0.85))
 
@@ -137,20 +142,35 @@ func _launch() -> void:
 		feeder.present_authoritative_touch(Player.TouchKind.SET)
 		ready_to_hit = true
 	else:
-		hitter_target = Vector3(randf_range(-ball.court_half_w, ball.court_half_w),
-			Ball.PHYS.radius, randf_range(0.45, ball.court_half_l))
+		match shot:
+			Shot.DEEP:
+				var side := -1 if randf() < 0.5 else 1
+				hitter_target = Vector3(side * (ball.court_half_w - CORNER_INSET),
+					Ball.PHYS.radius, ball.court_half_l - CORNER_INSET)
+			Shot.FEET:
+				hitter_target = _feet_target()
+			Shot.NORMAL:
+				hitter_target = Vector3(randf_range(-ball.court_half_w, ball.court_half_w),
+					Ball.PHYS.radius, randf_range(0.45, ball.court_half_l))
 		var meet := feeder.global_position + Vector3(0, CONTACT_HEIGHT, 0.5)
 		feed_ball(Vector3(0, 2, -4), meet, 1.25)
 		feeder.aim_point = feeder.global_position + Vector3.BACK
 
+func _feet_target() -> Vector3:
+	var pos := player.global_position
+	return Vector3(clampf(pos.x, -ball.court_half_w, ball.court_half_w),
+		Ball.PHYS.radius, clampf(pos.z, 0.45, ball.court_half_l))
+
 func _spike() -> void:
 	actor_strike(feeder, Player.TouchKind.SPIKE, hitter_target, 0.7 + 0.15 * level)
 	var delta := hitter_target - ball.global_position
-	# Solve the low ballistic arc for a sampled launch speed, even on short balls.
-	var launch_speed := randf_range(16, 20) + 5 * level
 	var g := Ball.PHYS.gravity
-	var b := launch_speed * launch_speed - g * delta.y
-	var t := sqrt(2 * delta.length_squared() / (b + sqrt(b * b - g * g * delta.length_squared())))
+	var t := 1.15 - 0.1 * level
+	if shot != Shot.DEEP:
+		# Solve the low ballistic arc for a sampled launch speed.
+		var launch_speed := randf_range(16, 20) + 5 * level
+		var b := launch_speed * launch_speed - g * delta.y
+		t = sqrt(2 * delta.length_squared() / (b + sqrt(b * b - g * g * delta.length_squared())))
 	# Short targets need more arc to clear the tape. Solve for height at z = 0.
 	var fraction := -ball.global_position.z / delta.z
 	var rise := Ball.PHYS.net_height + Ball.PHYS.radius + 0.15 - (ball.global_position.y + fraction * delta.y)
@@ -184,6 +204,8 @@ func tick(delta: float) -> void:
 		return
 	if not attack:
 		if not ready_to_hit:
+			if shot == Shot.FEET:
+				hitter_target = _feet_target()
 			var remaining := time_to_height(CONTACT_HEIGHT)
 			var impulse := feeder.FEEL.jump_max_velocity
 			var ascent := impulse / feeder.FEEL.gravity
@@ -292,6 +314,9 @@ func on_touch(kind: int) -> void:
 		if kind != Player.TouchKind.SPIKE:
 			_finish(false, "SPIKE ONLY")
 			return
+	elif shot == Shot.FEET and player.diving():
+		_finish(false, "NO DIVE")
+		return
 	elif kind != Player.TouchKind.BUMP and not (kind == Player.TouchKind.SET and player.grounded()):
 		_finish(false, "RECEIVE ONLY")
 		return
