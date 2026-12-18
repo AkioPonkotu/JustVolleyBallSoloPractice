@@ -22,6 +22,9 @@ func _ready() -> void:
 		await get_tree().process_frame
 		SoloPractice.buttons[index].pressed.emit()
 		var c = SoloPractice.challenge
+		var dims := Vector2(7, 12.8) if index >= 3 else Vector2(4, 8.4)
+		check(Vector2(c.ball.court_half_w, c.ball.court_half_l).is_equal_approx(dims), "court")
+		check(host._menu_net_node.get_parent().scale.is_equal_approx(Vector3(dims.x/4.5, 1, dims.y/9)), "court mesh")
 		check(c.level == index % 3 and c.attack == (index >= 3), "selection")
 		print("case ", index, " dimensions ", c.ball.court_half_w, " ", c.ball.court_half_l)
 		c.runner.countdown = 0.02
@@ -40,6 +43,16 @@ func _ready() -> void:
 		for i in range(1, 10):
 			c.state = c.LIVE
 			c._launch()
+			c.player.global_position = Vector3(1, 0, 4)
+			c.player.velocity = Vector3.RIGHT
+			c.player.dive_cooldown = 2
+			c.player.stamina = 1
+			if c.attack:
+				check(c.front.size() + c.back.size() == 4 and not c.front.is_empty() and not c.back.is_empty(), "formation")
+				for j in 3:
+					check(c.rings[j].visible == (j < c.back.size()), "range visibility")
+			else:
+				check(absf(c.hitter_target.x) <= 4 and c.hitter_target.z > 0 and c.hitter_target.z <= 8.4, "target")
 			c.ready_to_hit = true
 			c.ball.cross_outside = false
 			if c.attack:
@@ -60,6 +73,8 @@ func _ready() -> void:
 				c.on_bounce(Vector3(4, 0, 2) if i <= 3 else c.TARGET)
 			c.on_bounce(Vector3.ZERO)
 			check(c.attempts == i + 1, "single count")
+			check(c.player.global_position == Vector3(1, 0, 4) and c.player.velocity == Vector3.RIGHT, "movement")
+			check(c.player.dive_cooldown == 2 and c.player.stamina_frac() == 1, "stamina only")
 		check(c.runner.finished and c.done == 6, "score %d" % c.done)
 		var saved := ConfigFile.new()
 		check(saved.load(SoloPractice.save_path) == OK, "file")
@@ -84,7 +99,7 @@ func _ready() -> void:
 						c.ball.hit(Vector3(-2, 0, -8), Player.TouchKind.SPIKE, 0.8, false)
 						print("flight start ", c.ball.global_position, " velocity ", c.ball.vel, " net ", Ball.PHYS.net_height)
 						c.player.touched.emit(Player.TouchKind.SPIKE)
-					elif not c.attack and c.ball.global_position.z > 1 and c.ball.global_position.y < 1.5:
+					elif not c.attack and c.ball.global_position.z > 0 and c.ball.global_position.y < 1.5:
 						c.ball.hit(c.TARGET, Player.TouchKind.BUMP, 0.45, false)
 						c.player.touched.emit(Player.TouchKind.BUMP)
 				if c.attempts > 0:
@@ -93,6 +108,7 @@ func _ready() -> void:
 			check(c.done == 1, "physical hit")
 		await get_tree().process_frame
 		host._leave_drill()
+		check(is_equal_approx(host.ball.court_half_w, host.COURT_HW), "restore court")
 		await get_tree().process_frame
 		await get_tree().process_frame
 		check(not SoloPractice.panel.visible and not host._freeplay, "cleanup")

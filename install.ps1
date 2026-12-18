@@ -9,13 +9,15 @@ foreach ($file in 'volleyball.exe','volleyball.pck') {
         throw "Missing $file in $GameDir"
     }
 }
-if (Get-Process -Name volleyball -ErrorAction SilentlyContinue) {
-    throw 'Close Just Volleyball before installing or uninstalling.'
-}
 $config = Join-Path $GameDir 'override.cfg'
 $folder = Join-Path $GameDir 'SoloPractice'
 $marker = '; Just Volleyball SoloPractice v1'
 $installed = Test-Path -LiteralPath $config
+$running = Get-Process -Name volleyball -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq (Join-Path $GameDir 'volleyball.exe') }
+if ($running -and ($Uninstall -or !$installed)) {
+    throw 'Close Just Volleyball before installing or uninstalling.'
+}
 if ($installed -and (Get-Content -LiteralPath $config -First 1) -ne $marker) {
     throw "Existing override.cfg belongs to another mod. Left unchanged."
 }
@@ -42,5 +44,9 @@ foreach ($name in $files) {
     Copy-Item -LiteralPath "$PSScriptRoot/mod/$name" -Destination $folder -Force
 }
 $autoload = $folder.Replace('\','/') + '/solo.gd'
-[IO.File]::WriteAllText($config, "$marker`n[autoload]`nSoloPractice=`"*$autoload`"`n")
+if (!$running) {
+    [IO.File]::WriteAllText($config, "$marker`n[autoload]`nSoloPractice=`"*$autoload`"`n")
+} else {
+    Write-Output 'Restart the game to load the updated scripts.'
+}
 Write-Output "Installed SoloPractice in $GameDir"
