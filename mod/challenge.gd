@@ -44,6 +44,8 @@ func _resize_court(size: Vector2) -> void:
 	host._input_collector.aim_min = -host._input_collector.aim_max
 
 func _cancel() -> void:
+	if player.jumped.is_connected(_block_jump):
+		player.jumped.disconnect(_block_jump)
 	var host = runner.get_parent()
 	_resize_court(Vector2(host.COURT_HW, host.COURT_HL))
 
@@ -54,6 +56,7 @@ func _begin() -> void:
 	player.reset_physics_interpolation()
 	_refill()
 	if attack:
+		player.jumped.connect(_block_jump)
 		feeder = spawn_actor(SETTER, 1, 1)
 		for i in 4:
 			opponents.append(spawn_actor(Vector3.ZERO, -1, 2 + i))
@@ -168,11 +171,7 @@ func tick(delta: float) -> void:
 				_finish(true, "NICE PASS")
 			previous = ball.global_position
 		return
-	if not jumped and (player.global_position.y > 0.18 or state == VERIFYING):
-		jumped = true
-		for body in front:
-			body.contact_state = Player.ContactState.BLOCK
-			actor_jump(body, 8.5)
+	_mirror_charge()
 	if state == VERIFYING:
 		flight += delta
 		if _blocked(ball.global_position):
@@ -180,6 +179,21 @@ func tick(delta: float) -> void:
 		elif flight >= REACTION[level] and ball.global_position.z < 0:
 			_defend(delta)
 		previous = ball.global_position
+
+func _mirror_charge() -> void:
+	for body in front:
+		if not actor_airborne(body):
+			body.contact_state = Player.ContactState.IDLE
+			body._jump_charge = player._jump_charge
+
+func _block_jump(_bam: bool) -> void:
+	if state != LIVE or runner.finished:
+		return
+	# The game emits jumped after applying charge and bonuses, before clearing charge.
+	for body in front:
+		body._jump_charge = 0.0
+		body.contact_state = Player.ContactState.BLOCK
+		actor_jump(body, player.velocity.y)
 
 func _blocked(pos: Vector3) -> bool:
 	for body in front:
@@ -247,7 +261,7 @@ func _touches_goal(start: Vector3, end: Vector3) -> bool:
 	var b := Vector2(end.x, end.z)
 	var center := Vector2(receive_goal.x, receive_goal.z)
 	var closest := Geometry2D.get_closest_point_to_segment(center, a, b)
-	var limit := RADII[level] + Ball.PHYS.radius
+	var limit: float = RADII[level] + Ball.PHYS.radius
 	return closest.distance_to(center) <= limit + 0.000001
 
 func on_bounce(pos: Vector3) -> void:

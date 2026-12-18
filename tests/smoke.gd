@@ -59,6 +59,20 @@ func _ready() -> void:
 			c.player.stamina = 1
 			if c.attack:
 				check(c.front.size() + c.back.size() == 4 and not c.front.is_empty() and not c.back.is_empty(), "formation")
+				var fraction := float(i - 1) / 8.0
+				c.player._jump_charge = fraction * Player.FEEL.jump_charge_time
+				c._mirror_charge()
+				for body in c.front:
+					check(body._jump_charge == c.player._jump_charge, "matching charge")
+				var launch := lerpf(Player.FEEL.jump_min_velocity, Player.FEEL.jump_max_velocity, fraction)
+				c.player.velocity.y = launch
+				c.player.jumped.emit(false)
+				for body in c.front:
+					check(c.actor_airborne(body) and is_equal_approx(body.velocity.y, launch), "matching jump")
+					check(body._jump_charge == 0, "release charge")
+					c.actor_land(body)
+				c.player._jump_charge = 0
+				c.player.velocity.y = 0
 			else:
 				check(c.receive_goal != prior and absf(c.receive_goal.x) <= dims.x * 0.35 and c.receive_goal.z <= dims.y * 0.32, "moving target")
 				prior = c.receive_goal
@@ -139,6 +153,7 @@ func _ready() -> void:
 				check(c.done == 1, "physical hit")
 		await get_tree().process_frame
 		host._leave_drill()
+		check(not c.player.jumped.is_connected(c._block_jump), "jump signal cleanup")
 		check(is_equal_approx(host.ball.court_half_w, host.COURT_HW), "restore court")
 		await get_tree().process_frame
 		await get_tree().process_frame
