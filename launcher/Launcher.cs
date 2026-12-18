@@ -3,7 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Diagnostics;
 using System.Drawing;
-using System.Net.NetworkInformation;
+
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -79,7 +79,7 @@ class Launcher : Form {
         }
         string cfg = Path.Combine(root,"override.cfg");
         CheckPath(cfg);
-        File.WriteAllText(cfg,Marker+"\n[autoload]\nSoloPractice=\"*"+folder.Replace('\\','/')+"/solo.gd\"\n");
+        File.WriteAllText(cfg,Marker+"\n[autoload]\nSoloPractice=\"*"+folder.Replace('\\','/')+"/solo.gd\"\n[solo_practice]\ndedicated=true\n");
     }
     internal static void Remove(string root,bool old) {
         if (!Directory.Exists(root)) return;
@@ -117,7 +117,7 @@ class Launcher : Form {
         Add(path,"",20,58,392,30);
         Add(browse,"参照…",420,55,80,32);
         Add(status,"",20,99,480,68);
-        Add(play,"オフラインで起動",20,174,480,47);
+        Add(play,"ソロ練習を起動",20,174,480,47);
         play.BackColor=Color.FromArgb(18,92,137);
         play.ForeColor=Color.White;
         Add(legacy,"Steam 側の旧版を削除",20,238,231,38);
@@ -138,25 +138,16 @@ class Launcher : Form {
     Control Add(Control c,string title,int x,int y,int w,int h) {
         c.Text=title; c.SetBounds(x,y,w,h); Controls.Add(c); return c;
     }
-    static bool Online() {
-        try {return NetworkInterface.GetIsNetworkAvailable();} catch {return true;}
-    }
     void UpdateState() {
-        if (busy) {
-            if (game!=null && !game.HasExited && Online()) {
-                status.Text="ネットワーク接続を検出したため、練習を終了します。";
-                try {game.Kill();} catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {status.Text="ゲームを手動で終了してください。";}
-            }
-            return;
-        }
-        bool valid=Valid(path.Text), online=Online();
+        if (busy) return;
+        bool valid=Valid(path.Text);
         legacy.Enabled=valid && File.Exists(Path.Combine(path.Text,"override.cfg"));
         remove.Enabled=Directory.Exists(Root);
         browse.Enabled=true;
-        play.Enabled=valid && !online;
+        play.Enabled=valid;
         status.Text=!valid ? "参照から Steam 版の volleyball.exe を選択してください。" :
-            (online ? "Steam をオフラインモードにして、Wi-Fi・有線 LAN 等を切断してください。" : "初回は専用環境にゲームをコピーします。")+
-            "\n再接続すると練習を強制終了します。通信を遮断する機能はありません。"+
+            "Steam はオンラインのまま利用できます。初回はゲームをコピーします。"+
+            "\nソロ練習専用です。パーティーや対戦検索は終了してください。"+
             (legacy.Enabled ? "\nSteam 側に override.cfg があります。旧版が残っていないか確認してください。" : "");
     }
     void Cleanup(bool old) {
@@ -177,9 +168,8 @@ class Launcher : Form {
             status.Text="専用環境を準備しています…";
             string source=path.Text;
             await Task.Run(()=>Prepare(source,Root));
-            if(Online()) throw new IOException("ネットワークを切断してください。");
             game=Process.Start(new ProcessStartInfo(Path.Combine(Root,"volleyball.exe")) {WorkingDirectory=Root,UseShellExecute=false});
-            status.Text="練習中です。ネットワークに再接続すると強制終了します。";
+            status.Text="ソロ練習中です。通常プレイは練習を終了してから Steam で起動してください。";
             await Task.Run(()=>game.WaitForExit());
             if(game.ExitCode!=0) MessageBox.Show("ゲームが終了しました。終了コード "+game.ExitCode);
         } catch(Exception ex) {MessageBox.Show(ex.Message);}

@@ -20,8 +20,12 @@ func _ready() -> void:
 	host.ball.struck.connect(func(pos: Vector3, _power: float, kind: int):
 		if kind == Player.TouchKind.SPIKE:
 			contact_height = pos.y)
-	host._show(host._practice)
-	SoloPractice.selector.pressed.emit()
+	if SoloPractice.dedicated:
+		check(SoloPractice.picker.visible and not host.can_process(), "dedicated picker")
+		check(SoloPractice.buttons[0].is_visible_in_tree() and SoloPractice.buttons[0].can_process(), "picker input")
+	else:
+		host._show(host._practice)
+		SoloPractice.selector.pressed.emit()
 	for index in 6:
 		await get_tree().process_frame
 		SoloPractice.scores.set_value(str(index / 3), str(index % 3), 9)
@@ -176,6 +180,8 @@ func _ready() -> void:
 					print("flight start ", c.ball.global_position, " velocity ", c.ball.vel, " net ", Ball.PHYS.net_height)
 					c.player.touched.emit(Player.TouchKind.SPIKE)
 				elif not c.attack and c.ball.global_position.z > 0 and c.ball.global_position.y < 1.5:
+					# Keep the test bump clear of the net regardless of the random feed.
+					c.ball.global_position = Vector3(0, 1.4, 5)
 					c.ball.hit(c.receive_goal, Player.TouchKind.BUMP, 0.45, false, Vector2.ZERO, true)
 					c.player.touched.emit(Player.TouchKind.BUMP)
 			if c.attempts > 0:
@@ -192,6 +198,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		check(not SoloPractice.panel.visible and not host._freeplay, "cleanup")
+		if SoloPractice.dedicated:
+			check(SoloPractice.picker.visible and not host.can_process(), "return to picker")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SoloPractice.save_path))
 	print("SOLO FAILED" if failed else "SOLO PASS")
 	get_tree().quit(int(failed))

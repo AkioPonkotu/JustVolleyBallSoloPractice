@@ -19,6 +19,9 @@ var selector: Button
 var buttons: Array[Button] = []
 var last_reason := ""
 var record := false
+var dedicated := bool(ProjectSettings.get_setting("solo_practice/dedicated", false))
+var picker: CanvasLayer
+var previous_mode: ProcessMode
 
 func _ready() -> void:
 	get_tree().node_added.connect(_watch)
@@ -67,7 +70,49 @@ func _attach(host) -> void:
 			buttons.append(button)
 	_refresh()
 	_build_hud()
+	if dedicated:
+		_build_picker()
+		_show_picker()
+		set_process(true)
 	print("[SoloPractice] ready")
+
+func _build_picker() -> void:
+	menu._show(menu._practice)
+	previous_mode = menu.process_mode
+	picker = CanvasLayer.new()
+	picker.layer = 100
+	add_child(picker)
+	menu.tree_exiting.connect(picker.queue_free)
+	var background := ColorRect.new()
+	background.color = Color("101e32")
+	picker.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	background.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 530
+	stack.add_theme_constant_override("separation", 22)
+	center.add_child(stack)
+	var heading := Label.new()
+	heading.text = "ソロ練習  /  10球"
+	_style(heading, 30)
+	stack.add_child(heading)
+	choices.reparent(stack, false)
+	choices.add_theme_constant_override("separation", 12)
+	choices.show()
+	selector.hide()
+	stack.add_child(menu._menu_btn("ゲームを終了", "primary", func(): get_tree().quit()))
+
+func _show_picker() -> void:
+	menu.process_mode = Node.PROCESS_MODE_DISABLED
+	picker.show()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	buttons[0].grab_focus()
+
+func _multiplayer_busy() -> bool:
+	var net = get_node("/root/Net")
+	return net.party or net.active or menu._member_queuing or (menu._qp != null and menu._qp.state != QuickPlay.State.IDLE)
 
 func _style(control: Control, size: int) -> void:
 	control.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_XBOLD))
@@ -113,9 +158,12 @@ func _build_hud() -> void:
 func _start(mode: int, level: int) -> void:
 	if menu._freeplay or menu._drill_active != "" or menu._couch_blocks("solo practice"):
 		return
-	if get_node("/root/Net").party or get_node("/root/Net").active or menu._member_queuing or (menu._qp != null and menu._qp.state != QuickPlay.State.IDLE):
+	if _multiplayer_busy():
 		menu._flash_notice("パーティー・対戦検索を終了してください")
 		return
+	if dedicated:
+		picker.hide()
+		menu.process_mode = previous_mode
 	menu._drill_return_stage = menu._freeplay_stage
 	menu._drill_return_tod = get_node("/root/GameConfig").menu_tod
 	menu._swap_stage("void", false, false, true, false, 0)
@@ -165,11 +213,21 @@ func _judged(ok: bool, reason: String) -> void:
 		_refresh()
 
 func _process(_delta: float) -> void:
+	if dedicated and is_instance_valid(menu):
+		if _multiplayer_busy():
+			print("[SoloPractice] Multiplayer detected, closing practice")
+			get_tree().quit()
+			return
+		if picker.visible:
+			return
 	if not is_instance_valid(menu) or menu._drill_active != ID or menu._drill_runner.objective != challenge:
 		if is_instance_valid(panel):
 			panel.hide()
 		challenge = null
-		set_process(false)
+		if dedicated and is_instance_valid(menu):
+			_show_picker()
+		else:
+			set_process(false)
 		return
 	var mode := int(challenge.attack)
 	var level: int = challenge.level
@@ -195,6 +253,11 @@ func _process(_delta: float) -> void:
 		feedback.text = "%02d / 10    %s" % [challenge.attempts + 1, hint]
 
 func _input(event: InputEvent) -> void:
+	if dedicated and is_instance_valid(picker) and picker.visible:
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			get_tree().quit()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
 		if challenge != null and is_instance_valid(menu) and menu._drill_active == ID and challenge.runner.finished:
 			get_viewport().set_input_as_handled()

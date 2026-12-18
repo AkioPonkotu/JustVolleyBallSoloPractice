@@ -11,6 +11,7 @@ class Check {
             Console.WriteLine(source);
         }
         Launcher.Prepare(source,root);
+        if(!File.ReadAllText(Path.Combine(root,"override.cfg")).Contains("[solo_practice]\ndedicated=true")) throw new Exception("dedicated picker");
         foreach(string f in new[]{"solo.gd","challenge.gd"})
             if(File.ReadAllText(Path.Combine(root,"SoloPractice",f))!=File.ReadAllText(Path.Combine("mod",f))) throw new Exception(f);
         if(args.Length==0) File.AppendAllText(Path.Combine(source,"volleyball.pck"),"update");
