@@ -80,6 +80,8 @@ func _prepare() -> void:
 func _launch() -> void:
 	age = 0
 	if attack:
+		# cpu_set uses the incoming ball height. The waiting ball is below the floor.
+		ball.global_position = actor_hands(feeder)
 		cpu_set(feeder, Vector3(-2, 0, 1.85))
 		ready_to_hit = true
 	else:
@@ -112,7 +114,8 @@ func tick(delta: float) -> void:
 		if not ready_to_hit and hitter_tick(delta):
 			_spike()
 		if state == VERIFYING and ball.vel.y <= 0 and ball.global_position.y <= 2.3:
-			_receive(ball.global_position)
+			if _in_target(ball.global_position):
+				_finish(true, "NICE PASS")
 		return
 	if not jumped and (player.global_position.y > 0.18 or state == VERIFYING):
 		jumped = true
@@ -158,10 +161,9 @@ func on_touch(kind: int) -> void:
 		return
 	state = VERIFYING
 
-func _receive(pos: Vector3) -> void:
+func _in_target(pos: Vector3) -> bool:
 	var dist := Vector2(pos.x, pos.z - TARGET.z).length()
-	var ok: bool = pos.z > 0 and dist <= RADII[level]
-	_finish(ok, "NICE PASS" if ok else "OFF TARGET")
+	return pos.z > 0 and dist <= RADII[level]
 
 func on_bounce(pos: Vector3) -> void:
 	if state == WAITING:
@@ -169,7 +171,8 @@ func on_bounce(pos: Vector3) -> void:
 	if state != VERIFYING:
 		_finish(false, "MISS")
 	elif not attack:
-		_receive(pos)
+		var ok := _in_target(pos)
+		_finish(ok, "NICE PASS" if ok else "OFF TARGET")
 	elif _blocked(pos):
 		_finish(false, "BLOCK")
 	elif pos.z >= 0 or not landing_in(pos) or ball.cross_outside:
@@ -189,7 +192,8 @@ func on_wall() -> void:
 	_finish(false, "OUT")
 
 func on_net() -> void:
-	_finish(false, "NET")
+	if not (attack and state == VERIFYING and ball.last_net_over):
+		_finish(false, "NET")
 
 func _finish(ok: bool, reason: String) -> void:
 	if state == WAITING or runner.finished:

@@ -115,8 +115,8 @@ func _build_hud() -> void:
 func _start(mode: int, level: int) -> void:
 	if menu._freeplay or menu._drill_active != "" or menu._couch_blocks("solo practice"):
 		return
-	if get_node("/root/Net").party or get_node("/root/Net").active or menu._searching_ranked():
-		selector.text = "パーティー・対戦検索を終了してください"
+	if get_node("/root/Net").party or get_node("/root/Net").active or menu._member_queuing or (menu._qp != null and menu._qp.state != QuickPlay.State.IDLE):
+		menu._flash_notice("パーティー・対戦検索を終了してください")
 		return
 	menu._drill_return_stage = menu._freeplay_stage
 	menu._drill_return_tod = get_node("/root/GameConfig").menu_tod

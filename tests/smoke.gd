@@ -1,0 +1,101 @@
+extends Node
+
+var failed := false
+
+func check(ok: bool, msg: String) -> void:
+	if not ok:
+		print("FAIL ", msg)
+		failed = true
+
+func _ready() -> void:
+	SoloPractice.save_path = "user://solo_test_%d.cfg" % OS.get_process_id()
+	await get_tree().create_timer(1).timeout
+	get_tree().change_scene_to_file("res://game/ui/menu.tscn")
+	for i in 60:
+		await get_tree().create_timer(0.25).timeout
+		if SoloPractice.panel != null:
+			break
+	var host = SoloPractice.menu
+	host._show(host._practice)
+	SoloPractice.selector.pressed.emit()
+	for index in 6:
+		await get_tree().process_frame
+		SoloPractice.buttons[index].pressed.emit()
+		var c = SoloPractice.challenge
+		check(c.level == index % 3 and c.attack == (index >= 3), "selection")
+		print("case ", index, " dimensions ", c.ball.court_half_w, " ", c.ball.court_half_l)
+		c.runner.countdown = 0.02
+		# Let the real physics loop serve the first ball and count a miss.
+		var saw_launch := false
+		for frame in 350:
+			await get_tree().physics_frame
+			if c.ready_to_hit:
+				if not saw_launch and c.attack:
+					check(c.ball.global_position.y >= 1.8, "set starts at hands")
+				saw_launch = true
+			if c.attempts > 0:
+				break
+		check(saw_launch and c.attempts == 1 and c.done == 0, "initial miss")
+		# Drive the remaining callbacks at known coordinates.
+		for i in range(1, 10):
+			c.state = c.LIVE
+			c._launch()
+			c.ready_to_hit = true
+			c.ball.cross_outside = false
+			if c.attack:
+				c.on_touch(Player.TouchKind.SPIKE)
+				match i:
+					1: c.on_bounce(Vector3(10, 0, -5))
+					2: c.on_bounce(c.back[0].global_position)
+					3:
+						var blocker = c.front[0]
+						c.actor_jump(blocker)
+						blocker.global_position.y = 1
+						c.previous = blocker.block_center() + Vector3.BACK
+						check(c._blocked(blocker.block_center() + Vector3.FORWARD), "block geometry")
+						c.on_bounce(blocker.block_center())
+					_: c.on_bounce(Vector3(0, 0, -1))
+			else:
+				c.on_touch(Player.TouchKind.BUMP)
+				c.on_bounce(Vector3(4, 0, 2) if i <= 3 else c.TARGET)
+			c.on_bounce(Vector3.ZERO)
+			check(c.attempts == i + 1, "single count")
+		check(c.runner.finished and c.done == 6, "score %d" % c.done)
+		var saved := ConfigFile.new()
+		check(saved.load(SoloPractice.save_path) == OK, "file")
+		check(saved.get_value(str(int(c.attack)), str(c.level), -1) == 6, "record")
+		await get_tree().process_frame
+		var retry := InputEventKey.new()
+		retry.keycode = KEY_F5
+		retry.pressed = true
+		SoloPractice._input(retry)
+		check(SoloPractice.challenge.attempts == 0, "retry")
+		if index == 2 or index == 5:
+			c = SoloPractice.challenge
+			c.runner.countdown = 0.02
+			for frame in 320:
+				await get_tree().physics_frame
+				if c.ready_to_hit and c.state == c.LIVE:
+					if c.attack and c.ball.vel.y < 0 and c.ball.global_position.y < 3.8:
+						for blocker in c.front:
+							blocker.global_position.x = 5
+						for defender in c.back:
+							defender.global_position = Vector3(5, 0, -11)
+						c.ball.hit(Vector3(-2, 0, -8), Player.TouchKind.SPIKE, 0.8, false)
+						print("flight start ", c.ball.global_position, " velocity ", c.ball.vel, " net ", Ball.PHYS.net_height)
+						c.player.touched.emit(Player.TouchKind.SPIKE)
+					elif not c.attack and c.ball.global_position.z > 1 and c.ball.global_position.y < 1.5:
+						c.ball.hit(c.TARGET, Player.TouchKind.BUMP, 0.45, false)
+						c.player.touched.emit(Player.TouchKind.BUMP)
+				if c.attempts > 0:
+					break
+			print("flight ", index, " ", SoloPractice.last_reason)
+			check(c.done == 1, "physical hit")
+		await get_tree().process_frame
+		host._leave_drill()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check(not SoloPractice.panel.visible and not host._freeplay, "cleanup")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SoloPractice.save_path))
+	print("SOLO FAILED" if failed else "SOLO PASS")
+	get_tree().quit(int(failed))
