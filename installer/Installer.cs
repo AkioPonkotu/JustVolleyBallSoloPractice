@@ -81,23 +81,36 @@ class Installer : Form {
         }
     }
 
-    readonly TextBox path = new TextBox {ReadOnly=true};
+    readonly TextBox path = new TextBox {
+        ReadOnly=true, BorderStyle=BorderStyle.None, BackColor=InstallerArt.Paper,
+        ForeColor=InstallerArt.Ink, AccessibleName="ゲームフォルダー"
+    };
+    readonly float scale;
     Installer() {
         Text="Just Volleyball | ソロ練習 MOD";
-        Font=new Font("Yu Gothic UI",10);
-        AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(520,220);
+        AccessibleDescription="ゲームを閉じてから操作してください。導入後は Steam から起動し、「練習」→「ソロ練習 / 無制限」を選んでください。";
+        DoubleBuffered=true;
+        BackColor=InstallerArt.Cream;
+        AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
-        Add(new Label(),"ソロ練習を Steam 版に追加",20,14,480,32).Font=new Font(Font.FontFamily,15,FontStyle.Bold);
-        Add(path,"",20,58,392,30);
-        var browse=Add(new Button(),"参照…",420,55,80,32);
-        Add(new Label(),"ゲームを閉じてから操作してください。導入後は Steam から起動し、\n「練習」→「ソロ練習 / 無制限」を選んでください。",20,98,480,52);
-        var install=Add(new Button(),"インストール / 更新",20,155,253,44);
-        install.BackColor=Color.FromArgb(18,92,137);
-        install.ForeColor=Color.White;
-        var remove=Add(new Button(),"アンインストール",285,155,215,44);
+        var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+        scale=Math.Min(1f,Math.Min((area.Width-24)/1000f,(area.Height-48)/710f));
+        ClientSize=new Size(Px(1000),Px(710));
+        Font=new Font("Yu Gothic UI",15*scale,FontStyle.Bold,GraphicsUnit.Pixel);
+        path.Font=new Font("Yu Gothic UI",15*scale,GraphicsUnit.Pixel);
+        Add(path,"",58,466,738,26);
+        var browse=Add(new ActionButton(),"参照…",830,451,128,54);
+        var install=Add(new ActionButton(true),"インストール / 更新  →",44,542,256,54);
+        var remove=Add(new ActionButton(),"アンインストール",316,542,192,54);
+        var hint=Add(new Label {ForeColor=Color.FromArgb(102,107,121),TextAlign=ContentAlignment.MiddleLeft},
+            "",44,604,912,42);
+        hint.Font=new Font("Yu Gothic UI",13*scale,GraphicsUnit.Pixel);
+        hint.Text="ゲームフォルダーを検出できませんでした。「参照…」から選択してください。";
+        path.TextChanged+=delegate {
+            hint.Text="ゲームフォルダーの場所を確認してから、操作してください。";
+        };
         browse.Click+=delegate {
             using(var dialog=new OpenFileDialog {Filter="Just Volleyball|volleyball.exe"})
                 if(dialog.ShowDialog()==DialogResult.OK) path.Text=Path.GetDirectoryName(dialog.FileName);
@@ -105,9 +118,16 @@ class Installer : Form {
         install.Click+=delegate { Change(false); };
         remove.Click+=delegate { Change(true); };
         try {path.Text=FindGame();} catch(Exception ex) {MessageBox.Show(ex.Message);}
+        Shown+=delegate { path.Select(0,0); };
     }
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);
+        e.Graphics.ScaleTransform(scale,scale);
+        InstallerArt.Draw(e.Graphics);
+    }
+    int Px(int value) { return (int)Math.Round(value*scale); }
     Control Add(Control c,string title,int x,int y,int w,int h) {
-        c.Text=title; c.SetBounds(x,y,w,h); Controls.Add(c); return c;
+        c.Text=title; c.SetBounds(Px(x),Px(y),Px(w),Px(h)); Controls.Add(c); return c;
     }
     void Change(bool remove) {
         try {

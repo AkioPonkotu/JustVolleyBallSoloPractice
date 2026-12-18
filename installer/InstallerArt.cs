@@ -108,3 +108,42 @@ static class InstallerArt {
         }
     }
 }
+
+class ActionButton : Button {
+    readonly Color fill;
+    bool pressing;
+
+    public ActionButton(bool primary=false) {
+        fill=primary ? InstallerArt.Yellow : InstallerArt.Paper;
+        Cursor=Cursors.Hand;
+        FlatStyle=FlatStyle.Flat;
+        DoubleBuffered=true;
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) {
+        pressing=e.Button==MouseButtons.Left;
+        base.OnMouseDown(e);
+    }
+    protected override void OnMouseCaptureChanged(System.EventArgs e) {
+        pressing=false;
+        base.OnMouseCaptureChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;
+        g.Clear(InstallerArt.Cream);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        bool hover=ClientRectangle.Contains(PointToClient(MousePosition));
+        int shift=pressing && hover ? 3 : 0;
+        InstallerArt.Box(g,4,5,Width-5,Height-6,InstallerArt.Ink);
+        using (var edge=new Pen(InstallerArt.Ink,2))
+            InstallerArt.Box(g,1+shift,1+shift,Width-6,Height-6,hover ? InstallerArt.Yellow : fill,9,edge);
+        TextRenderer.DrawText(g,Text,Font,new Rectangle(shift,shift,Width-4,Height-6),InstallerArt.Ink,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        if (Focused) {
+            using (var focus=new Pen(InstallerArt.Blue,2) {DashStyle=DashStyle.Dash})
+                InstallerArt.Box(g,7,7,Width-18,Height-18,Color.Transparent,6,focus);
+        }
+    }
+}
