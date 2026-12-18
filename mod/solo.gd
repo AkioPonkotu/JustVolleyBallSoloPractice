@@ -75,7 +75,7 @@ func _style(control: Control, size: int) -> void:
 
 func _toggle() -> void:
 	choices.visible = not choices.visible
-	selector.text = "閉じる  /  ベスト記録" if choices.visible else "ソロ練習  /  10球"
+	selector.text = "閉じる" if choices.visible else "ソロ練習  /  10球"
 	var box := selector.get_parent()
 	for i in range(1, selector.get_index()):
 		box.get_child(i).visible = not choices.visible
