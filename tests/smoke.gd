@@ -64,7 +64,12 @@ func _ready() -> void:
 				prior = c.receive_goal
 				check(c.pass_ring.global_position.is_equal_approx(prior + Vector3.UP * 0.02), "marker")
 				var radius: float = [0.775, 0.625, 0.475][index]
-				check(c._in_target(prior + Vector3.RIGHT * (radius - 0.01)) and not c._in_target(prior + Vector3.RIGHT * (radius + 0.01)), "radius")
+				var edge := prior + Vector3.RIGHT * (radius + Ball.PHYS.radius)
+				var outside := edge + Vector3.RIGHT * 0.001
+				check(c._touches_goal(edge, edge), "tangent contact")
+				check(not c._touches_goal(outside, outside), "outside ball radius")
+				check(c._touches_goal(edge + Vector3.FORWARD, edge + Vector3.BACK), "swept contact")
+				check(not c._touches_goal(prior + Vector3.UP * 4, prior + Vector3.UP * 3), "above target")
 				check(absf(c.hitter_target.x) <= dims.x and c.hitter_target.z > 0 and c.hitter_target.z <= dims.y, "target")
 			c.ready_to_hit = true
 			c.ball.cross_outside = false
@@ -83,7 +88,11 @@ func _ready() -> void:
 					_: c.on_bounce(Vector3(0, 0, -1))
 			else:
 				c.on_touch(Player.TouchKind.BUMP)
-				c.on_bounce(Vector3(4, 0, 2) if i <= 3 else c.receive_goal)
+				var landing = c.receive_goal + Vector3.RIGHT * (c.RADII[c.level] + Ball.PHYS.radius - 0.001)
+				if i <= 3:
+					landing.x += 0.002
+				c.previous = landing + Vector3.UP
+				c.on_bounce(landing)
 			c.on_bounce(Vector3.ZERO)
 			check(c.attempts == i + 1, "single count")
 			check(c.player.global_position == Vector3(1, 0, 4) and c.player.velocity == Vector3.RIGHT, "movement")

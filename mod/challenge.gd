@@ -6,6 +6,7 @@ const BALLS := 10
 const DIG_TARGET := Vector3(0, 0, -1.65)
 const SETTER := Vector3(1.3, 0, 1.6)
 const RADII := [0.775, 0.625, 0.475]
+const PASS_HEIGHT := 2.3
 const CONTACT_HEIGHT := 5.2
 const REACTION := [0.24, 0.17, 0.10]
 const SET_TARGET := Vector3(-2, 0, 1.85)
@@ -162,9 +163,10 @@ func tick(delta: float) -> void:
 				actor_jump(feeder, impulse)
 			if jumped and remaining <= delta and ball.vel.y < 0:
 				_spike()
-		if state == VERIFYING and ball.vel.y <= 0 and ball.global_position.y <= 2.3:
-			if _in_target(ball.global_position):
+		if state == VERIFYING:
+			if ball.vel.y <= 0 and _touches_goal(previous, ball.global_position):
 				_finish(true, "NICE PASS")
+			previous = ball.global_position
 		return
 	if not jumped and (player.global_position.y > 0.18 or state == VERIFYING):
 		jumped = true
@@ -229,15 +231,24 @@ func on_touch(kind: int) -> void:
 		if kind != Player.TouchKind.SPIKE:
 			_finish(false, "SPIKE ONLY")
 			return
-		previous = ball.global_position
 	elif kind != Player.TouchKind.BUMP and not (kind == Player.TouchKind.SET and player.grounded()):
 		_finish(false, "RECEIVE ONLY")
 		return
+	previous = ball.global_position
 	state = VERIFYING
 
-func _in_target(pos: Vector3) -> bool:
-	var dist := Vector2(pos.x - receive_goal.x, pos.z - receive_goal.z).length()
-	return pos.z > 0 and dist <= RADII[level]
+func _touches_goal(start: Vector3, end: Vector3) -> bool:
+	if end.y > PASS_HEIGHT:
+		return false
+	if start.y > PASS_HEIGHT:
+		start = start.lerp(end, (start.y - PASS_HEIGHT) / (start.y - end.y))
+	# Sweep the ball footprint so even a grazing contact between frames counts.
+	var a := Vector2(start.x, start.z)
+	var b := Vector2(end.x, end.z)
+	var center := Vector2(receive_goal.x, receive_goal.z)
+	var closest := Geometry2D.get_closest_point_to_segment(center, a, b)
+	var limit := RADII[level] + Ball.PHYS.radius
+	return closest.distance_to(center) <= limit + 0.000001
 
 func on_bounce(pos: Vector3) -> void:
 	if state == WAITING or state == SETTLING:
@@ -245,7 +256,7 @@ func on_bounce(pos: Vector3) -> void:
 	if state != VERIFYING:
 		_finish(false, "MISS")
 	elif not attack:
-		var ok := _in_target(pos)
+		var ok := _touches_goal(previous, pos)
 		_finish(ok, "NICE PASS" if ok else "OFF TARGET")
 	elif _blocked(pos):
 		_finish(false, "BLOCK")
