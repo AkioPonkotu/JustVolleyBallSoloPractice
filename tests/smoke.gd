@@ -1,6 +1,7 @@
 extends Node
 
 var failed := false
+var contact_height := 0.0
 
 func check(ok: bool, msg: String) -> void:
 	if not ok:
@@ -16,31 +17,39 @@ func _ready() -> void:
 		if SoloPractice.panel != null:
 			break
 	var host = SoloPractice.menu
+	host.ball.struck.connect(func(pos: Vector3, _power: float, kind: int):
+		if kind == Player.TouchKind.SPIKE:
+			contact_height = pos.y)
 	host._show(host._practice)
 	SoloPractice.selector.pressed.emit()
 	for index in 6:
 		await get_tree().process_frame
 		SoloPractice.buttons[index].pressed.emit()
 		var c = SoloPractice.challenge
-		var dims := Vector2(7, 12.8) if index >= 3 else Vector2(4, 8.4)
+		var dims: Vector2 = Vector2(7, 12.8) if index >= 3 else [Vector2(4, 8.4), Vector2(5.1, 10.2), Vector2(5.6, 11)][index]
 		check(Vector2(c.ball.court_half_w, c.ball.court_half_l).is_equal_approx(dims), "court")
 		check(host._menu_net_node.get_parent().scale.is_equal_approx(Vector3(dims.x/4.5, 1, dims.y/9)), "court mesh")
 		check(c.level == index % 3 and c.attack == (index >= 3), "selection")
 		print("case ", index, " dimensions ", c.ball.court_half_w, " ", c.ball.court_half_l)
 		c.runner.countdown = 0.02
 		# Let the real physics loop serve the first ball and count a miss.
+		contact_height = 0
 		var saw_launch := false
 		for frame in 350:
 			await get_tree().physics_frame
 			if c.ready_to_hit:
 				if not saw_launch and c.attack:
 					check(c.ball.global_position.y >= 1.8, "set starts at hands")
-					check(c.ball.vel.y > 13.0, "high set")
+					check(c.ball.vel.y > 8 and c.ball.vel.y < 10, "zero charge set")
+				if not saw_launch and not c.attack:
+					check(contact_height > 5 and c.speed >= 15.99 + index * 5, "strong spike")
+					print("flight incoming ", index, " height ", contact_height, " speed ", c.speed, " aim ", c.hitter_target)
 				saw_launch = true
 			if c.attempts > 0:
 				break
 		check(saw_launch and c.attempts == 1 and c.done == 0, "initial miss")
 		# Drive the remaining callbacks at known coordinates.
+		var prior := Vector3.ZERO
 		for i in range(1, 10):
 			c.state = c.LIVE
 			c._launch()
@@ -51,7 +60,12 @@ func _ready() -> void:
 			if c.attack:
 				check(c.front.size() + c.back.size() == 4 and not c.front.is_empty() and not c.back.is_empty(), "formation")
 			else:
-				check(absf(c.hitter_target.x) <= 4 and c.hitter_target.z > 0 and c.hitter_target.z <= 8.4, "target")
+				check(c.receive_goal != prior and absf(c.receive_goal.x) <= dims.x * 0.35 and c.receive_goal.z <= dims.y * 0.32, "moving target")
+				prior = c.receive_goal
+				check(c.pass_ring.global_position.is_equal_approx(prior + Vector3.UP * 0.02), "marker")
+				var radius: float = [0.775, 0.625, 0.475][index]
+				check(c._in_target(prior + Vector3.RIGHT * (radius - 0.01)) and not c._in_target(prior + Vector3.RIGHT * (radius + 0.01)), "radius")
+				check(absf(c.hitter_target.x) <= dims.x and c.hitter_target.z > 0 and c.hitter_target.z <= dims.y, "target")
 			c.ready_to_hit = true
 			c.ball.cross_outside = false
 			if c.attack:
@@ -69,7 +83,7 @@ func _ready() -> void:
 					_: c.on_bounce(Vector3(0, 0, -1))
 			else:
 				c.on_touch(Player.TouchKind.BUMP)
-				c.on_bounce(Vector3(4, 0, 2) if i <= 3 else c.TARGET)
+				c.on_bounce(Vector3(4, 0, 2) if i <= 3 else c.receive_goal)
 			c.on_bounce(Vector3.ZERO)
 			check(c.attempts == i + 1, "single count")
 			check(c.player.global_position == Vector3(1, 0, 4) and c.player.velocity == Vector3.RIGHT, "movement")
@@ -105,7 +119,7 @@ func _ready() -> void:
 						print("flight start ", c.ball.global_position, " velocity ", c.ball.vel, " net ", Ball.PHYS.net_height)
 						c.player.touched.emit(Player.TouchKind.SPIKE)
 					elif not c.attack and c.ball.global_position.z > 0 and c.ball.global_position.y < 1.5:
-						c.ball.hit(c.TARGET, Player.TouchKind.BUMP, 0.45, false)
+						c.ball.hit(c.receive_goal, Player.TouchKind.BUMP, 0.45, false)
 						c.player.touched.emit(Player.TouchKind.BUMP)
 				if c.attempts > 0:
 					break
