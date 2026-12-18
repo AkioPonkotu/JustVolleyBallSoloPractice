@@ -17,6 +17,10 @@ func _ready() -> void:
 		if SoloPractice.panel != null:
 			break
 	var host = SoloPractice.menu
+	var record_path := SoloPractice.save_path
+	var retry := InputEventKey.new()
+	retry.keycode = KEY_F5
+	retry.pressed = true
 	host.ball.struck.connect(func(pos: Vector3, _power: float, kind: int):
 		if kind == Player.TouchKind.SPIKE:
 			contact_height = pos.y)
@@ -32,6 +36,8 @@ func _ready() -> void:
 		check(SoloPractice._best(index / 3, index % 3) == 0, "ignore legacy total")
 		SoloPractice.buttons[index].pressed.emit()
 		var c = SoloPractice.challenge
+		SoloPractice._input(retry)
+		check(SoloPractice.challenge == c, "ignore retry during deferred setup")
 		var dims: Vector2 = Vector2(7, 12.8) if index >= 3 else [Vector2(4, 8.4), Vector2(5.1, 10.2), Vector2(5.6, 11)][index]
 		check(Vector2(c.ball.court_half_w, c.ball.court_half_l).is_equal_approx(dims), "court")
 		check(host._menu_net_node.get_parent().scale.is_equal_approx(Vector3(dims.x/4.5, 1, dims.y/9)), "court mesh")
@@ -75,6 +81,8 @@ func _ready() -> void:
 		# Drive the remaining callbacks at known coordinates.
 		var prior := Vector3.ZERO
 		for i in range(1, 10):
+			if index == 0 and i == 6:
+				SoloPractice.save_path = record_path + "/missing.cfg"
 			c.state = c.LIVE
 			c._launch()
 			c.player.global_position = Vector3(1, 0, 4)
@@ -144,6 +152,11 @@ func _ready() -> void:
 				c.on_bounce(landing)
 			c.on_bounce(Vector3.ZERO)
 			check(c.attempts == i + 1, "single count")
+			if index == 0 and i == 6:
+				check(SoloPractice.save_error, "failed record remains pending")
+				SoloPractice.save_path = record_path
+			if index == 0 and i == 7:
+				check(not SoloPractice.save_error, "retry record on miss")
 			check(c.player.global_position == Vector3(1, 0, 4) and c.player.velocity == Vector3.RIGHT, "movement")
 			check(c.player.dive_cooldown == 2 and c.player.stamina_frac() == 1, "stamina only")
 			if c.attack and i != 2:
@@ -175,9 +188,6 @@ func _ready() -> void:
 		check(c.attack or checked_deep, "deep launch")
 		check(c.attempts == 11 and not c.runner.finished, "automatic eleventh ball")
 		await get_tree().process_frame
-		var retry := InputEventKey.new()
-		retry.keycode = KEY_F5
-		retry.pressed = true
 		SoloPractice._input(retry)
 		check(SoloPractice.challenge.attempts == 0, "retry")
 		check(SoloPractice.challenge.longest_streak == 0 and SoloPractice.challenge.streak == 0, "reset streak")

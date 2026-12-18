@@ -12,6 +12,8 @@ var script_type: GDScript
 var scores := ConfigFile.new()
 var save_path := SAVE
 var save_error := false
+var load_error := false
+var starting := false
 var panel: PanelContainer
 var status: Label
 var feedback: Label
@@ -43,7 +45,9 @@ func _attach(host) -> void:
 	script_type = load(get_script().resource_path.get_base_dir().path_join("challenge.gd"))
 	if not script_type or not script_type.can_instantiate():
 		return
-	scores.load(save_path)
+	if not save_error:
+		var result := scores.load(save_path)
+		load_error = result != OK and result != ERR_FILE_NOT_FOUND
 	selector = menu._menu_btn(TITLE, "primary", _toggle)
 	selector.name = "SoloPracticeButton"
 	_style(selector, 22)
@@ -176,6 +180,7 @@ func _start(mode: int, level: int) -> void:
 	_begin(mode, level)
 
 func _begin(mode: int, level: int) -> void:
+	starting = true
 	var runner = menu._drill_runner
 	# Initialize the native countdown and input locks without recording a stock drill.
 	runner.cancel()
@@ -194,6 +199,8 @@ func _begin(mode: int, level: int) -> void:
 	challenge.level = level
 	runner.objective = challenge
 	challenge.begin(runner)
+	# Let the game's deferred actor setup finish before another F5 can free them.
+	set_deferred("starting", false)
 	challenge.judged.connect(_judged)
 	last_reason = ""
 	feedback.add_theme_color_override("font_color", Color("70f5cd"))
@@ -207,9 +214,18 @@ func _judged(ok: bool, reason: String) -> void:
 	feedback.add_theme_color_override("font_color", Color("70f5cd" if ok else "ffab91"))
 	if challenge.longest_streak > _best(mode, level):
 		scores.set_value("streak_%d" % mode, str(level), challenge.longest_streak)
-		save_error = scores.save(save_path) != OK
-		last_reason += "   記録の保存に失敗" if save_error else "   自己ベスト更新"
+		save_error = true
 		_refresh()
+	if save_error:
+		_flush_scores()
+		last_reason += "   記録の保存に失敗" if save_error else "   自己ベスト更新"
+
+func _flush_scores() -> void:
+	if save_error and not load_error:
+		save_error = scores.save(save_path) != OK
+
+func _exit_tree() -> void:
+	_flush_scores()
 
 func _process(_delta: float) -> void:
 	if dedicated and is_instance_valid(menu):
@@ -220,6 +236,7 @@ func _process(_delta: float) -> void:
 		if picker.visible:
 			return
 	if not is_instance_valid(menu) or menu._drill_active != ID or menu._drill_runner.objective != challenge:
+		_flush_scores()
 		if is_instance_valid(panel):
 			panel.hide()
 		challenge = null
@@ -257,4 +274,5 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
 		if challenge != null and is_instance_valid(menu) and menu._drill_active == ID:
 			get_viewport().set_input_as_handled()
-			_begin(int(challenge.attack), challenge.level)
+			if not starting and menu._drill_runner.objective == challenge:
+				_begin(int(challenge.attack), challenge.level)
