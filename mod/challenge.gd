@@ -3,9 +3,10 @@ extends "res://game/drills/objectives/cpu_play_objective.gd"
 signal judged(success: bool, reason: String)
 
 const BALLS := 10
-const TARGET := Vector3(0, 0, 1.65)
+const DIG_TARGET := Vector3(0, 0, -1.65)
 const SETTER := Vector3(1.3, 0, 1.6)
-const RADII := [1.55, 1.25, 0.95]
+const RADII := [0.775, 0.625, 0.475]
+const CONTACT_HEIGHT := 5.2
 const REACTION := [0.24, 0.17, 0.10]
 const SET_TARGET := Vector3(-2, 0, 1.85)
 
@@ -13,6 +14,8 @@ var attack := false
 var level := 0
 var attempts := 0
 var feeder: Player
+var receive_goal := Vector3.ZERO
+var pass_ring: Node3D
 var opponents: Array[Player] = []
 var back: Array[Player] = []
 var front: Array[Player] = []
@@ -45,7 +48,7 @@ func _cancel() -> void:
 
 func _begin() -> void:
 	required = BALLS
-	_resize_court(GameConfig.court_dims(4 if attack else 1))
+	_resize_court(GameConfig.court_dims(4 if attack else level + 1))
 	player.global_position = Vector3(-2, 0, 5.4) if attack else Vector3(0, 0, 6)
 	player.reset_physics_interpolation()
 	_refill()
@@ -55,7 +58,7 @@ func _begin() -> void:
 			opponents.append(spawn_actor(Vector3.ZERO, -1, 2 + i))
 	else:
 		feeder = spawn_actor(Vector3.ZERO, -1, 1)
-		runner.add_ring(TARGET, RADII[level], Color("35edbb"))
+		pass_ring = runner.add_ring(Vector3.ZERO, RADII[level], Color("35edbb"))
 	_prepare()
 
 func _place(body: Player, spot: Vector3) -> void:
@@ -95,31 +98,36 @@ func _prepare() -> void:
 			var offset := (i - (front.size() - 1) * 0.5) * 1.45
 			_place(front[i], Vector3(center + offset, 0, -0.58))
 	else:
-		hitter_reset()
+		var span := ball.court_half_w * 0.35
+		receive_goal = Vector3(randf_range(-span, span), 0, randf_range(1.1, ball.court_half_l * 0.32))
+		pass_ring.global_position = receive_goal + Vector3.UP * 0.02
 		var spread := 1.0 + level * 1.25
-		_place(feeder, Vector3(randf_range(-spread, spread), 0, -1.35))
+		_place(feeder, Vector3(randf_range(-spread, spread), 0, -0.85))
 
 func _launch() -> void:
 	age = 0
 	if attack:
-		# Full charge, non-quick tower set, using the game's own trajectory.
 		actor_face(feeder, SET_TARGET)
 		ball.frozen = false
 		ball.toss(actor_hands(feeder), 0.0)
-		ball.hit(SET_TARGET, Player.TouchKind.SET, 1.0, false, Vector2.ZERO, false, false, 0, true)
+		ball.hit(SET_TARGET, Player.TouchKind.SET, 0.0, false)
 		feeder.present_authoritative_touch(Player.TouchKind.SET)
 		ready_to_hit = true
 	else:
-		var aim := Vector3(randf_range(-ball.court_half_w, ball.court_half_w),
-			Ball.PHYS.radius, randf_range(Ball.PHYS.radius, ball.court_half_l))
-		var meet := feeder.global_position + Vector3(0, MEET_H, 0.35)
+		hitter_target = Vector3(randf_range(-ball.court_half_w, ball.court_half_w),
+			Ball.PHYS.radius, randf_range(0.45, ball.court_half_l))
+		var meet := feeder.global_position + Vector3(0, CONTACT_HEIGHT, 0.5)
 		feed_ball(Vector3(0, 2, -4), meet, 1.25)
-		hitter_arm(feeder, aim, randf_range(0.3, 0.55) + 0.2 * level)
+		actor_face(feeder, hitter_target)
 
 func _spike() -> void:
-	# Keep the game's spike animation and contact, vary the ballistic flight time.
-	var t := randf_range(0.76, 0.93) - 0.17 * level
+	actor_strike(feeder, Player.TouchKind.SPIKE, hitter_target, 0.7 + 0.15 * level)
 	var delta := hitter_target - ball.global_position
+	# Solve the low ballistic arc for a sampled launch speed, even on short balls.
+	var launch_speed := randf_range(16, 20) + 5 * level
+	var g := Ball.PHYS.gravity
+	var b := launch_speed * launch_speed - g * delta.y
+	var t := sqrt(2 * delta.length_squared() / (b + sqrt(b * b - g * g * delta.length_squared())))
 	# Short targets need more arc to clear the tape. Solve for height at z = 0.
 	var fraction := -ball.global_position.z / delta.z
 	var rise := Ball.PHYS.net_height + Ball.PHYS.radius + 0.15 - (ball.global_position.y + fraction * delta.y)
@@ -146,8 +154,14 @@ func tick(delta: float) -> void:
 		_finish(false, "TIME")
 		return
 	if not attack:
-		if not ready_to_hit and hitter_tick(delta):
-			_spike()
+		if not ready_to_hit:
+			var remaining := time_to_height(CONTACT_HEIGHT)
+			var impulse := feeder.FEEL.jump_max_velocity
+			if not jumped and remaining <= impulse / feeder.FEEL.gravity:
+				jumped = true
+				actor_jump(feeder, impulse)
+			if jumped and remaining <= delta and ball.vel.y < 0:
+				_spike()
 		if state == VERIFYING and ball.vel.y <= 0 and ball.global_position.y <= 2.3:
 			if _in_target(ball.global_position):
 				_finish(true, "NICE PASS")
@@ -203,7 +217,7 @@ func _defend(delta: float) -> void:
 		state = SETTLING
 		dig_time = 0.65
 		diver._dive_touched = true
-		actor_strike(diver, Player.TouchKind.BUMP, -TARGET, 0.35)
+		actor_strike(diver, Player.TouchKind.BUMP, DIG_TARGET, 0.35)
 
 func on_touch(kind: int) -> void:
 	if state == WAITING or state == SETTLING:
@@ -222,7 +236,7 @@ func on_touch(kind: int) -> void:
 	state = VERIFYING
 
 func _in_target(pos: Vector3) -> bool:
-	var dist := Vector2(pos.x, pos.z - TARGET.z).length()
+	var dist := Vector2(pos.x - receive_goal.x, pos.z - receive_goal.z).length()
 	return pos.z > 0 and dist <= RADII[level]
 
 func on_bounce(pos: Vector3) -> void:
