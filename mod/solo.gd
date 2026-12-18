@@ -1,0 +1,201 @@
+extends Node
+
+const ID := "solo_practice"
+const MODES := ["スパイクレシーブ", "スパイク"]
+const LEVELS := ["初級", "中級", "上級"]
+const SAVE := "user://solo_practice.cfg"
+
+var menu
+var challenge
+var script_type: GDScript
+var scores := ConfigFile.new()
+var save_path := SAVE
+var save_error := false
+var panel: PanelContainer
+var status: Label
+var feedback: Label
+var choices: VBoxContainer
+var selector: Button
+var buttons: Array[Button] = []
+var last_reason := ""
+var record := false
+
+func _ready() -> void:
+	get_tree().node_added.connect(_watch)
+	set_process(false)
+
+func _watch(node: Node) -> void:
+	if node.scene_file_path == "res://game/ui/menu.tscn":
+		_attach.call_deferred(node)
+
+func _attach(host) -> void:
+	if not is_instance_valid(host) or not host.has_method("_build_drill_runtime"):
+		return
+	if not host.is_node_ready():
+		await host.ready
+	menu = host
+	var box = menu._box(menu._practice)
+	if box == null or menu._drill_runner == null:
+		return
+	script_type = load(get_script().resource_path.get_base_dir().path_join("challenge.gd"))
+	if not script_type or not script_type.can_instantiate():
+		return
+	scores.load(save_path)
+	selector = menu._menu_btn("ソロ練習  /  10球", "primary", _toggle)
+	selector.name = "SoloPracticeButton"
+	_style(selector, 22)
+	box.add_child(selector)
+	box.move_child(selector, box.get_child_count() - 2)
+	choices = VBoxContainer.new()
+	choices.hide()
+	box.add_child(choices)
+	box.move_child(choices, selector.get_index() + 1)
+	buttons.clear()
+	for mode in 2:
+		var title := Label.new()
+		_style(title, 21)
+		title.text = MODES[mode]
+		title.add_theme_color_override("font_color", selector.get_theme_color("font_color"))
+		choices.add_child(title)
+		var row := HBoxContainer.new()
+		choices.add_child(row)
+		for level in 3:
+			var button: Button = menu._menu_btn("", "info", _start.bind(mode, level))
+			_style(button, 18)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(button)
+			buttons.append(button)
+	_refresh()
+	_build_hud()
+	print("[SoloPractice] ready")
+
+func _style(control: Control, size: int) -> void:
+	control.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_XBOLD))
+	control.add_theme_font_size_override("font_size", size)
+
+func _toggle() -> void:
+	choices.visible = not choices.visible
+	selector.text = "閉じる" if choices.visible else "ソロ練習  /  10球"
+	var box := selector.get_parent()
+	for i in range(1, selector.get_index()):
+		box.get_child(i).visible = not choices.visible
+	if choices.visible:
+		buttons[0].grab_focus()
+
+func _best(mode: int, level: int) -> int:
+	return int(scores.get_value("streak_%d" % mode, str(level), 0))
+
+func _refresh() -> void:
+	for i in buttons.size():
+		buttons[i].text = "%s  %d連続" % [LEVELS[i % 3], _best(i / 3, i % 3)]
+
+func _build_hud() -> void:
+	panel = PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.ui.add_child(panel)
+	panel.position = Vector2(26, 26)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("101e32ef")
+	bg.set_corner_radius_all(14)
+	bg.set_content_margin_all(16)
+	panel.add_theme_stylebox_override("panel", bg)
+	var stack := VBoxContainer.new()
+	panel.add_child(stack)
+	status = Label.new()
+	feedback = Label.new()
+	_style(status, 20)
+	_style(feedback, 23)
+	status.add_theme_color_override("font_color", Color.WHITE)
+	stack.add_child(status)
+	stack.add_child(feedback)
+	panel.hide()
+
+func _start(mode: int, level: int) -> void:
+	if menu._freeplay or menu._drill_active != "" or menu._couch_blocks("solo practice"):
+		return
+	if get_node("/root/Net").party or get_node("/root/Net").active or menu._member_queuing or (menu._qp != null and menu._qp.state != QuickPlay.State.IDLE):
+		menu._flash_notice("パーティー・対戦検索を終了してください")
+		return
+	menu._drill_return_stage = menu._freeplay_stage
+	menu._drill_return_tod = get_node("/root/GameConfig").menu_tod
+	menu._swap_stage("void", false, false, true, false, 0)
+	menu._drill_active = ID
+	menu._enter_freeplay()
+	menu._ball_auto_until = 0
+	menu.hud.set_freeplay_controls(false)
+	menu.hud.set_serve_prompt("")
+	menu._fp_hint.hide()
+	_begin(mode, level)
+
+func _begin(mode: int, level: int) -> void:
+	var runner = menu._drill_runner
+	# Initialize the native countdown and input locks without recording a stock drill.
+	runner.cancel()
+	runner.active = true
+	runner.elapsed = 0.0
+	runner.clock_started = false
+	runner.countdown = runner.COUNTDOWN
+	runner.go_time = 0.0
+	runner.epoch += 1
+	runner._ball_side = 0.0
+	runner._last_strike = runner.ball.strike_seq
+	runner._reset_actor()
+	runner.drill_id = ID
+	challenge = script_type.new()
+	challenge.attack = mode == 1
+	challenge.level = level
+	runner.objective = challenge
+	challenge.begin(runner)
+	challenge.judged.connect(_judged)
+	last_reason = ""
+	record = false
+	feedback.add_theme_color_override("font_color", Color("70f5cd"))
+	panel.show()
+	set_process(true)
+
+func _judged(ok: bool, reason: String) -> void:
+	var mode := int(challenge.attack)
+	var level: int = challenge.level
+	last_reason = ("+1   " if ok else "×   ") + reason
+	feedback.add_theme_color_override("font_color", Color("70f5cd" if ok else "ffab91"))
+	if challenge.runner.finished and challenge.longest_streak > _best(mode, level):
+		scores.set_value("streak_%d" % mode, str(level), challenge.longest_streak)
+		save_error = scores.save(save_path) != OK
+		record = true
+		_refresh()
+
+func _process(_delta: float) -> void:
+	if not is_instance_valid(menu) or menu._drill_active != ID or menu._drill_runner.objective != challenge:
+		if is_instance_valid(panel):
+			panel.hide()
+		challenge = null
+		set_process(false)
+		return
+	var mode := int(challenge.attack)
+	var level: int = challenge.level
+	var runner = challenge.runner
+	status.text = "%s / %s   %d点   %d連続   ベスト %d連続   ·   Esc 終了" % [
+		MODES[mode], LEVELS[level], challenge.done, challenge.streak, _best(mode, level)]
+	if runner.finished:
+		var result := "記録の保存に失敗" if save_error else ("自己ベスト更新" if record else "終了")
+		feedback.text = "%s   今回最長 %d連続   %s   ·   F5 再挑戦" % [last_reason, challenge.longest_streak, result]
+	elif runner.countdown > 0:
+		feedback.text = "準備   %d" % ceili(runner.countdown)
+	elif challenge.state == challenge.WAITING and last_reason != "":
+		feedback.text = last_reason
+	else:
+		feedback.add_theme_color_override("font_color", Color("70f5cd"))
+		var hint := "ブロックとレシーブを抜いてイン"
+		if not mode:
+			var goal: Vector3 = challenge.receive_goal
+			var area := "自陣前方" if goal.z > 0 else ("相手コート左奥" if goal.x < 0 else "相手コート右奥")
+			hint = area + "の緑の円へ"
+		if challenge.speed > 0:
+			hint += "   %.0f km/h" % (challenge.speed * 3.6)
+		feedback.text = "%02d / 10    %s" % [challenge.attempts + 1, hint]
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
+		if challenge != null and is_instance_valid(menu) and menu._drill_active == ID and challenge.runner.finished:
+			get_viewport().set_input_as_handled()
+			_begin(int(challenge.attack), challenge.level)

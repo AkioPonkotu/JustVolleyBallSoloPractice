@@ -1,0 +1,58 @@
+name: Windows launcher
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./launcher/build.ps1
+      - run: ./tests/launcher.ps1
+      - name: Sign when a certificate is configured
+        env:
+          PFX: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          if (!$env:PFX) { Write-Warning 'Unsigned build'; exit 0 }
+          $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($env:PFX), $env:PASSWORD)
+          $result = Set-AuthenticodeSignature dist/JustVolleyballSoloPractice.exe $cert -HashAlgorithm SHA256 -TimestampServer http://timestamp.digicert.com
+          if ($result.Status -ne 'Valid' -or !$result.TimeStamperCertificate) { throw 'Signing failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher
+          path: dist/JustVolleyballSoloPractice.exe
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $exe = 'JustVolleyballSoloPractice.exe'
+          $hash = (Get-FileHash $exe).Hash
+          "$hash  $exe" | Set-Content SHA256.txt -Encoding ascii
+          $signature = (Get-AuthenticodeSignature $exe).Status
+          @"
+          Windows x64 用の非公式ソロ練習ランチャーです。Assets の JustVolleyballSoloPractice.exe をダウンロードしてください。ゲーム本体は含みません。
+          
+          Steam をオフラインモードにしてネットワークを切断し、ランチャーから起動してください。再接続時は強制終了します。通信遮断やチート判定の回避は保証できません。オフラインでの実プレイは未確認です。
+          
+          旧版を導入済みの場合は「Steam 側の旧版を削除」を利用してください。
+          
+          署名状態 $signature （NotSigned は未署名）
+          
+          SHA-256 $hash
+          "@ | Set-Content notes.md
+          gh release create $env:GITHUB_REF_NAME $exe SHA256.txt --verify-tag --title "Just Volleyball Solo Practice $env:GITHUB_REF_NAME" --notes-file notes.md
