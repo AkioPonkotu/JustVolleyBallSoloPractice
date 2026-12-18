@@ -1,4 +1,4 @@
-param([string]$GameDir = 'E:\SteamLibrary\steamapps\common\just volleyball', [switch]$Dedicated)
+param([string]$GameDir = 'E:\SteamLibrary\steamapps\common\just volleyball')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $work = Join-Path $root '.test'
@@ -10,7 +10,6 @@ foreach ($file in 'volleyball.exe','volleyball.pck','steam_api64.dll') {
 $cfg = Join-Path $work 'override.cfg'
 $probe = "$PSScriptRoot/smoke.gd".Replace('\','/')
 [IO.File]::AppendAllText($cfg, "SoloTest=`"*$probe`"`n")
-if ($Dedicated) { [IO.File]::AppendAllText($cfg, "[solo_practice]`ndedicated=true`n") }
 $process = Start-Process "$work/volleyball.exe" -WorkingDirectory $work -WindowStyle Hidden -PassThru -ArgumentList '--headless --single-threaded-scene --render-thread safe --fixed-fps 60 --quit-after 5000 --log-file test.log'
 if (!$process.WaitForExit(90000)) {
     $process.Kill()

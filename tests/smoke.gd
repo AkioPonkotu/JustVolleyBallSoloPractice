@@ -24,12 +24,23 @@ func _ready() -> void:
 	host.ball.struck.connect(func(pos: Vector3, _power: float, kind: int):
 		if kind == Player.TouchKind.SPIKE:
 			contact_height = pos.y)
-	if SoloPractice.dedicated:
-		check(SoloPractice.picker.visible and not host.can_process(), "dedicated picker")
-		check(SoloPractice.buttons[0].is_visible_in_tree() and SoloPractice.buttons[0].can_process(), "picker input")
-	else:
-		host._show(host._practice)
-		SoloPractice.selector.pressed.emit()
+	host._show(host._practice)
+	SoloPractice.selector.pressed.emit()
+	# Simulate state changes synchronously, without running the network queue.
+	var qp = host._qp
+	var prior_state = qp.state
+	qp.state = QuickPlay.State.SEARCHING
+	SoloPractice.buttons[0].pressed.emit()
+	check(host._drill_active == SoloPractice.ID and qp.state == QuickPlay.State.SEARCHING, "practice while searching")
+	qp.state = prior_state
+	await get_tree().process_frame
+	await get_tree().process_frame
+	qp.state = QuickPlay.State.LOCKED
+	SoloPractice._process(0)
+	check(host._drill_active == "" and not host._freeplay and SoloPractice.challenge == null, "match cleanup")
+	check(qp.state == QuickPlay.State.LOCKED, "preserve lock")
+	qp.state = prior_state
+	await get_tree().process_frame
 	for index in 6:
 		await get_tree().process_frame
 		SoloPractice.scores.set_value(str(index / 3), str(index % 3), 9)
@@ -272,8 +283,6 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		check(not SoloPractice.panel.visible and not host._freeplay, "cleanup")
-		if SoloPractice.dedicated:
-			check(SoloPractice.picker.visible and not host.can_process(), "return to picker")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SoloPractice.save_path))
 	print("SOLO FAILED" if failed else "SOLO PASS")
 	get_tree().quit(int(failed))
