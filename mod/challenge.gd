@@ -36,6 +36,7 @@ var ready_to_hit := false
 var jumped := false
 var age := 0.0
 var flight := 0.0
+var block_touched := false
 var previous := Vector3.ZERO
 var speed := 0.0
 
@@ -93,6 +94,7 @@ func _prepare() -> void:
 	speed = 0
 	flight = 0
 	if attack:
+		block_touched = false
 		diver = null
 		chaser = null
 		var count := randi_range(1, 3)
@@ -228,8 +230,10 @@ func tick(delta: float) -> void:
 	_mirror_charge()
 	if state == VERIFYING:
 		flight += delta
-		if _blocked(ball.global_position):
-			_finish(false, "BLOCK")
+		var blocker := _blocker(ball.global_position)
+		if blocker != null:
+			block_touched = true
+			ball.block_deflect(blocker.block_center(), blocker._block_natural_target(ball))
 		elif flight >= REACTION[level] and ball.global_position.z < 0:
 			_defend(delta)
 		previous = ball.global_position
@@ -249,11 +253,13 @@ func _block_jump(_bam: bool) -> void:
 		body.contact_state = Player.ContactState.BLOCK
 		actor_jump(body, player.velocity.y)
 
-func _blocked(pos: Vector3) -> bool:
+func _blocker(pos: Vector3) -> Player:
+	if block_touched or ball.cross_outside:
+		return null
 	for body in front:
 		if actor_airborne(body) and body.block_gap(previous, pos) <= 0:
-			return true
-	return false
+			return body
+	return null
 
 func _slide_diver(delta: float) -> void:
 	if diver.diving():
@@ -346,8 +352,13 @@ func on_bounce(pos: Vector3) -> void:
 		_finish(ok, "NICE PASS" if ok else "OFF TARGET")
 	else:
 		landing_time_left = LANDING_PAUSE
-		if _blocked(pos):
-			_finish(false, "BLOCK")
+		if block_touched or _blocker(pos) != null:
+			if not landing_in(pos):
+				_finish(true, "BLOCK OUT")
+			elif pos.z >= 0:
+				_finish(false, "BLOCK")
+			else:
+				_finish(true, "KILL")
 		elif pos.z >= 0 or not landing_in(pos) or ball.cross_outside:
 			_finish(false, "OUT")
 		else:
@@ -361,7 +372,9 @@ func on_cross() -> void:
 			_finish(false, "OUT")
 
 func on_wall() -> void:
-	if state != SETTLING:
+	if attack and state == VERIFYING and block_touched:
+		_finish(true, "BLOCK OUT")
+	elif state != SETTLING:
 		_finish(false, "OUT")
 
 func on_net() -> void:

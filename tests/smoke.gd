@@ -129,13 +129,22 @@ func _ready() -> void:
 				match i:
 					1: c.on_bounce(Vector3(10, 0, -5))
 					2: c.on_wall()
-					7:
+					3, 4, 7, 8:
 						var blocker = c.front[0]
 						c.actor_jump(blocker)
 						blocker.global_position.y = 1
 						c.previous = blocker.block_center() + Vector3.BACK
-						check(c._blocked(blocker.block_center() + Vector3.FORWARD), "block geometry")
-						c.on_bounce(blocker.block_center())
+						c.ball.global_position = blocker.block_center()
+						c.ball.vel = Vector3(0, -5, -20)
+						c.tick(0.001)
+						check(c.block_touched and c.state == c.VERIFYING, "wait for block result")
+						check(c.ball.vel.z > 0, "block reflects spike")
+						match i:
+							3: c.on_bounce(Vector3(10, 0, -5))
+							4: c.on_wall()
+							7: c.on_bounce(Vector3(0, 0, 3))
+							8: c.on_bounce(Vector3(10, 0, 3))
+						check(SoloPractice.last_reason.contains("BLOCK OUT" if i != 7 else "×   BLOCK"), "block result")
 					_: c.on_bounce(Vector3(0, 0, -1))
 			else:
 				c._set_receive_goal((i % 3) - 1)
@@ -159,7 +168,7 @@ func _ready() -> void:
 				check(not SoloPractice.save_error, "retry record on miss")
 			check(c.player.global_position == Vector3(1, 0, 4) and c.player.velocity == Vector3.RIGHT, "movement")
 			check(c.player.dive_cooldown == 2 and c.player.stamina_frac() == 1, "stamina only")
-			if c.attack and i != 2:
+			if c.attack and i not in [2, 4]:
 				var spot: Vector3 = c.opponents[0].global_position
 				c.tick(0.69)
 				check(c.ready_to_hit and c.opponents[0].global_position == spot, "hold spike landing")
