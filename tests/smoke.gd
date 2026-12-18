@@ -24,6 +24,8 @@ func _ready() -> void:
 	SoloPractice.selector.pressed.emit()
 	for index in 6:
 		await get_tree().process_frame
+		SoloPractice.scores.set_value(str(index / 3), str(index % 3), 9)
+		check(SoloPractice._best(index / 3, index % 3) == 0, "ignore legacy total")
 		SoloPractice.buttons[index].pressed.emit()
 		var c = SoloPractice.challenge
 		var dims: Vector2 = Vector2(7, 12.8) if index >= 3 else [Vector2(4, 8.4), Vector2(5.1, 10.2), Vector2(5.6, 11)][index]
@@ -92,7 +94,7 @@ func _ready() -> void:
 				match i:
 					1: c.on_bounce(Vector3(10, 0, -5))
 					2: c.on_wall()
-					3:
+					7:
 						var blocker = c.front[0]
 						c.actor_jump(blocker)
 						blocker.global_position.y = 1
@@ -103,7 +105,7 @@ func _ready() -> void:
 			else:
 				c.on_touch(Player.TouchKind.BUMP)
 				var landing = c.receive_goal + Vector3.RIGHT * (c.RADII[c.level] + Ball.PHYS.radius - 0.001)
-				if i <= 3:
+				if i in [1, 2, 7]:
 					landing.x += 0.002
 				c.previous = landing + Vector3.UP
 				c.on_bounce(landing)
@@ -112,15 +114,18 @@ func _ready() -> void:
 			check(c.player.global_position == Vector3(1, 0, 4) and c.player.velocity == Vector3.RIGHT, "movement")
 			check(c.player.dive_cooldown == 2 and c.player.stamina_frac() == 1, "stamina only")
 		check(c.runner.finished and c.done == 6, "score %d" % c.done)
+		check(c.streak == 2 and c.longest_streak == 4, "streak after miss")
+		check(SoloPractice.buttons[index].text.ends_with("4連続"), "menu record")
 		var saved := ConfigFile.new()
 		check(saved.load(SoloPractice.save_path) == OK, "file")
-		check(saved.get_value(str(int(c.attack)), str(c.level), -1) == 6, "record")
+		check(saved.get_value("streak_%d" % int(c.attack), str(c.level), -1) == 4, "record")
 		await get_tree().process_frame
 		var retry := InputEventKey.new()
 		retry.keycode = KEY_F5
 		retry.pressed = true
 		SoloPractice._input(retry)
 		check(SoloPractice.challenge.attempts == 0, "retry")
+		check(SoloPractice.challenge.longest_streak == 0 and SoloPractice.challenge.streak == 0, "reset streak")
 		if index >= 2:
 			c = SoloPractice.challenge
 			c.runner.countdown = 0.02
