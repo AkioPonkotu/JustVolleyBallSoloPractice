@@ -38,6 +38,7 @@ func _ready() -> void:
 		check(c.level == index % 3 and c.attack == (index >= 3), "selection")
 		print("case ", index, " dimensions ", c.ball.court_half_w, " ", c.ball.court_half_l)
 		c.runner.countdown = 0.02
+		c.shot = c.Shot.NORMAL
 		# Let the real physics loop serve the first ball and count a miss.
 		contact_height = 0
 		var saw_launch := false
@@ -159,10 +160,19 @@ func _ready() -> void:
 		var saved := ConfigFile.new()
 		check(saved.load(SoloPractice.save_path) == OK, "file")
 		check(saved.get_value("streak_%d" % int(c.attack), str(c.level), -1) == 4, "record")
+		if not c.attack:
+			c.shot = c.Shot.DEEP
+		var checked_deep := false
 		for frame in 350:
 			await get_tree().physics_frame
+			if not c.attack and c.ready_to_hit and not checked_deep:
+				checked_deep = true
+				check(is_equal_approx(absf(c.hitter_target.x), dims.x - c.CORNER_INSET), "deep sideline")
+				check(is_equal_approx(c.hitter_target.z, dims.y - c.CORNER_INSET), "deep end line")
+				check(c.speed < 16 + index * 5, "slow corner")
 			if c.attempts == 11:
 				break
+		check(c.attack or checked_deep, "deep launch")
 		check(c.attempts == 11 and not c.runner.finished, "automatic eleventh ball")
 		await get_tree().process_frame
 		var retry := InputEventKey.new()
@@ -174,11 +184,16 @@ func _ready() -> void:
 		c = SoloPractice.challenge
 		if not c.attack:
 			c._set_receive_goal(index - 1)
+			c.shot = c.Shot.FEET
 		c.runner.countdown = 0.02
 		var dug := false
 		var sprint_frames := 0
+		var moved := false
 		for frame in 320:
 			await get_tree().physics_frame
+			if not c.attack and c.jumped and not moved:
+				c.player.global_position.x = 1
+				moved = true
 			if c.chaser != null and c.chaser.sprinting:
 				check(c.diver == null and c.chaser.velocity.length() > Player.FEEL.move_speed, "sprint before dive")
 				sprint_frames += 1
@@ -199,6 +214,7 @@ func _ready() -> void:
 					print("flight start ", c.ball.global_position, " velocity ", c.ball.vel, " net ", Ball.PHYS.net_height)
 					c.player.touched.emit(Player.TouchKind.SPIKE)
 				elif not c.attack and c.ball.global_position.z > 0 and c.ball.global_position.y < 1.5:
+					check(c.hitter_target.is_equal_approx(Vector3(1, Ball.PHYS.radius, 6)), "track feet until strike")
 					# Keep the test bump clear of the net regardless of the random feed.
 					c.ball.global_position = Vector3(0, 1.4, 5)
 					c.ball.hit(c.receive_goal, Player.TouchKind.BUMP, 0.45, false, Vector2.ZERO, true)
@@ -214,6 +230,13 @@ func _ready() -> void:
 			check(dug and c.done == 0 and SoloPractice.last_reason.contains("DIG"), "physical dig")
 		else:
 			check(c.done == 1, "physical hit")
+		if not c.attack:
+			c.state = c.LIVE
+			c.ready_to_hit = true
+			c.shot = c.Shot.FEET
+			c.player._start_dive(Vector3.ZERO)
+			c.on_touch(Player.TouchKind.BUMP)
+			check(c.attempts == 2 and SoloPractice.last_reason.contains("NO DIVE"), "reject diving pass")
 		await get_tree().process_frame
 		host._leave_drill()
 		check(not c.player.jumped.is_connected(c._block_jump), "jump signal cleanup")
