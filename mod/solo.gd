@@ -21,6 +21,7 @@ var choices: VBoxContainer
 var selector: Button
 var buttons: Array[Button] = []
 var last_reason := ""
+
 func _ready() -> void:
 	get_tree().node_added.connect(_watch)
 	set_process(false)
@@ -235,7 +236,18 @@ func _process(_delta: float) -> void:
 		feedback.text = "%d球目    %s" % [challenge.attempts + 1, hint]
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F6 and is_instance_valid(menu) and is_instance_valid(choices):
+		if menu._freeplay or menu._drill_active != "" or _match_pending():
+			return
+		if menu._member_queuing or (menu._qp != null and menu._qp.state == QuickPlay.State.SEARCHING):
+			get_viewport().set_input_as_handled()
+			menu._show(menu._practice)
+			if not choices.visible:
+				_toggle()
+			buttons[0].grab_focus()
+	if event.keycode == KEY_F5:
 		if challenge != null and is_instance_valid(menu) and menu._drill_active == ID:
 			get_viewport().set_input_as_handled()
 			if not starting and not _match_pending() and menu._drill_runner.objective == challenge:

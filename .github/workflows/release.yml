@@ -1,4 +1,4 @@
-name: Windows launcher
+name: Windows installer
 on:
   push:
     tags: ['v*']
@@ -10,8 +10,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: ./launcher/build.ps1
-      - run: ./tests/launcher.ps1
+      - run: ./installer/build.ps1
+      - run: ./tests/installer.ps1
       - name: Sign when a certificate is configured
         env:
           PFX: ${{ secrets.WINDOWS_PFX_BASE64 }}
@@ -23,7 +23,7 @@ jobs:
           if ($result.Status -ne 'Valid' -or !$result.TimeStamperCertificate) { throw 'Signing failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: launcher
+          name: installer
           path: dist/JustVolleyballSoloPractice.exe
           if-no-files-found: error
   release:
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: launcher
+          name: installer
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -45,8 +45,8 @@ jobs:
           "$hash  $exe" | Set-Content SHA256.txt -Encoding ascii
           $signature = (Get-AuthenticodeSignature $exe).Status
           @"
-          Windows x64 用の非公式ソロ練習ランチャーです。
+          Windows x64 用の非公式ソロ練習 MOD インストーラーです。ゲームを閉じて「インストール / 更新」を選び、Steam から起動してください。対戦検索中は「練習」または F6 からソロ練習を開始できます。マッチ確定時に練習を終了します。実際のオンライン対戦への移行は未検証です。
           
-          SHA-256 $hash
+          署名状態 $signature （NotSigned は未署名） / SHA-256 $hash
           "@ | Set-Content notes.md
           gh release create $env:GITHUB_REF_NAME $exe SHA256.txt --verify-tag --title "Just Volleyball Solo Practice $env:GITHUB_REF_NAME" --notes-file notes.md

@@ -24,12 +24,15 @@ func _ready() -> void:
 	host.ball.struck.connect(func(pos: Vector3, _power: float, kind: int):
 		if kind == Player.TouchKind.SPIKE:
 			contact_height = pos.y)
-	host._show(host._practice)
-	SoloPractice.selector.pressed.emit()
 	# Simulate state changes synchronously, without running the network queue.
 	var qp = host._qp
 	var prior_state = qp.state
 	qp.state = QuickPlay.State.SEARCHING
+	var shortcut := InputEventKey.new()
+	shortcut.keycode = KEY_F6
+	shortcut.pressed = true
+	SoloPractice._input(shortcut)
+	check(SoloPractice.choices.visible and qp.locked.is_connected(SoloPractice._finish_for_match), "queue shortcut and lock signal")
 	SoloPractice.buttons[0].pressed.emit()
 	check(host._drill_active == SoloPractice.ID and qp.state == QuickPlay.State.SEARCHING, "practice while searching")
 	qp.state = prior_state
