@@ -7,13 +7,12 @@ const TARGET := Vector3(0, 0, 1.65)
 const SETTER := Vector3(1.3, 0, 1.6)
 const RADII := [1.55, 1.25, 0.95]
 const REACTION := [0.36, 0.29, 0.22]
-const DEFENDERS := [1, 2, 3]
-const BLOCKERS := [1, 1, 2]
 
 var attack := false
 var level := 0
 var attempts := 0
 var feeder: Player
+var opponents: Array[Player] = []
 var back: Array[Player] = []
 var front: Array[Player] = []
 var rings: Array[Node3D] = []
@@ -24,17 +23,37 @@ var flight := 0.0
 var previous := Vector3.ZERO
 var speed := 0.0
 
+func _resize_court(size: Vector2) -> void:
+	var host = runner.get_parent()
+	var court: Node3D = host._menu_net_node.get_parent()
+	court.scale = Vector3(size.x / 4.5, 1, size.y / 9.0)
+	host._menu_net_mat.set_shader_parameter("grid", Vector2(46 * court.scale.x, 7))
+	ball.court_half_w = size.x
+	ball.court_half_l = size.y
+	ball.net_half_width = Ball.PHYS.net_half_width * court.scale.x
+	ball.antenna_half_width = Ball.PHYS.antenna_half_width * court.scale.x
+	host.camera_rig.court_span = size.y
+	host._input_collector.aim_max = size + Vector2(1.5, 2.5)
+	host._input_collector.aim_min = -host._input_collector.aim_max
+
+func _cancel() -> void:
+	var host = runner.get_parent()
+	_resize_court(Vector2(host.COURT_HW, host.COURT_HL))
+
 func _begin() -> void:
 	required = BALLS
+	_resize_court(GameConfig.court_dims(4 if attack else 1))
+	player.global_position = Vector3(-2, 0, 5.4) if attack else Vector3(0, 0, 6)
+	player.reset_physics_interpolation()
+	_refill()
 	if attack:
 		feeder = spawn_actor(SETTER, 1, 1)
-		for i in DEFENDERS[level]:
-			back.append(spawn_actor(Vector3.ZERO, -1, 2 + i))
+		for i in 4:
+			opponents.append(spawn_actor(Vector3.ZERO, -1, 2 + i))
+		for i in 3:
 			var ring := runner.add_ring(Vector3.ZERO, 1.0, Color("ff795b"))
 			ring.get_node("arrow").hide()
 			rings.append(ring)
-		for i in BLOCKERS[level]:
-			front.append(spawn_actor(Vector3.ZERO, -1, 6 + i))
 	else:
 		feeder = spawn_actor(Vector3.ZERO, -1, 1)
 		runner.add_ring(TARGET, RADII[level], Color("35edbb"))
@@ -47,18 +66,25 @@ func _place(body: Player, spot: Vector3) -> void:
 	body.face_net()
 	body.reset_physics_interpolation()
 
+func _refill() -> void:
+	player.stamina = player.FEEL.stamina_max
+	player.stamina_locked = false
+	player._burnout_hold = 0.0
+	player._stam_idle = 0.0
+
 func _prepare() -> void:
-	player.clear_action_state()
-	player.reset_rally_local_state()
-	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(-2, 0, 5.4) if attack else Vector3(0, 0, 6)
-	player.face_net()
-	player.reset_physics_interpolation()
 	jumped = false
 	ready_to_hit = false
 	speed = 0
 	flight = 0
 	if attack:
+		var count := randi_range(1, 3)
+		front = opponents.slice(0, count)
+		back = opponents.slice(count)
+		for body in opponents:
+			body.contact_state = Player.ContactState.IDLE
+		for i in rings.size():
+			rings[i].visible = i < back.size()
 		# One player per lane, with random depth and gaps between lanes.
 		var width := ball.court_half_w
 		var lane := 2.0 * width / back.size()
@@ -71,7 +97,6 @@ func _prepare() -> void:
 		for i in front.size():
 			var offset := (i - (front.size() - 1) * 0.5) * 1.45
 			_place(front[i], Vector3(center + offset, 0, -0.58))
-			front[i].contact_state = Player.ContactState.IDLE
 	else:
 		hitter_reset()
 		var spread := 1.0 + level * 1.25
@@ -85,9 +110,8 @@ func _launch() -> void:
 		cpu_set(feeder, Vector3(-2, 0, 1.85))
 		ready_to_hit = true
 	else:
-		var spread := [1.2, 2.45, 3.9][level] as float
-		var depth := 0.7 + 0.8 * level
-		var aim := Vector3(randf_range(-spread, spread), 0, randf_range(6-depth, 6+depth))
+		var aim := Vector3(randf_range(-ball.court_half_w, ball.court_half_w),
+			Ball.PHYS.radius, randf_range(Ball.PHYS.radius, ball.court_half_l))
 		var meet := feeder.global_position + Vector3(0, MEET_H, 0.35)
 		feed_ball(Vector3(0, 2, -4), meet, 1.25)
 		hitter_arm(feeder, aim, randf_range(0.3, 0.55) + 0.2 * level)
@@ -96,6 +120,11 @@ func _spike() -> void:
 	# Keep the game's spike animation and contact, vary the ballistic flight time.
 	var t := randf_range(0.76, 0.93) - 0.17 * level
 	var delta := hitter_target - ball.global_position
+	# Short targets need more arc to clear the tape. Solve for height at z = 0.
+	var fraction := -ball.global_position.z / delta.z
+	var rise := Ball.PHYS.net_height + Ball.PHYS.radius + 0.15 - (ball.global_position.y + fraction * delta.y)
+	if rise > 0:
+		t = maxf(t, sqrt(2 * rise / (Ball.PHYS.gravity * fraction * (1 - fraction))))
 	ball.dive_g = 1.0
 	ball.vel = delta / t + Vector3.UP * (0.5 * Ball.PHYS.gravity * t)
 	ball.arm_spike_lock(Player.TouchKind.SPIKE)
@@ -199,6 +228,7 @@ func _finish(ok: bool, reason: String) -> void:
 	if state == WAITING or runner.finished:
 		return
 	attempts += 1
+	_refill()
 	if ok:
 		done += 1
 	schedule_feed(1.35)

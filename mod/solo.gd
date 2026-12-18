@@ -11,7 +11,6 @@ var script_type: GDScript
 var scores := ConfigFile.new()
 var save_path := SAVE
 var save_error := false
-var font := SystemFont.new()
 var panel: PanelContainer
 var status: Label
 var feedback: Label
@@ -22,7 +21,6 @@ var last_reason := ""
 var record := false
 
 func _ready() -> void:
-	font.font_names = PackedStringArray(["Yu Gothic UI", "Meiryo", "Noto Sans CJK JP"])
 	get_tree().node_added.connect(_watch)
 	set_process(false)
 
@@ -72,7 +70,7 @@ func _attach(host) -> void:
 	print("[SoloPractice] ready")
 
 func _style(control: Control, size: int) -> void:
-	control.add_theme_font_override("font", font)
+	control.add_theme_font_override("font", UiStyle.font(UiStyle.FONT_XBOLD))
 	control.add_theme_font_size_override("font_size", size)
 
 func _toggle() -> void:
