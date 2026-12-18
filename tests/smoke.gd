@@ -133,14 +133,23 @@ func _ready() -> void:
 						var blocker = c.front[0]
 						c.actor_jump(blocker)
 						blocker.global_position.y = 1
-						c.previous = blocker.block_center() + Vector3.BACK
 						c.ball.global_position = blocker.block_center()
 						c.ball.vel = Vector3(0, -5, -20)
+						if i == 3:
+							# Clip the outside hand and follow the game's projected flight.
+							blocker.global_position.x = 3.5
+							c.ball.global_position = blocker.block_center() + Vector3.RIGHT * 0.8
+							c.ball.vel = Vector3(6, -5, -24)
+						c.previous = c.ball.global_position + Vector3.BACK
 						c.tick(0.001)
 						check(c.block_touched and c.state == c.VERIFYING, "wait for block result")
-						check(c.ball.vel.z > 0, "block reflects spike")
+						if i != 3:
+							check(c.ball.vel.z > 0, "block reflects spike")
 						match i:
-							3: c.on_bounce(Vector3(10, 0, -5))
+							3:
+								var projected: Vector3 = c.ball.flight_point(Ball.PHYS.radius)
+								check(projected.x > dims.x, "edge deflection clears sideline")
+								c.on_bounce(projected)
 							4: c.on_wall()
 							7: c.on_bounce(Vector3(0, 0, 3))
 							8: c.on_bounce(Vector3(10, 0, 3))
